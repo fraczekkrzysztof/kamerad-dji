@@ -198,8 +198,12 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
                     enabled = connected != null && !connected.recording,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    val mode = connected?.captureMode?.let { DjiRSdk.Status.modeName(it) } ?: "—"
-                    Text("Mode: $mode · tap to switch")
+                    val name = connected?.captureModeName
+                        ?: connected?.userMode?.takeIf { it in 1..5 }?.let { "C$it" }
+                        ?: connected?.captureMode?.let { DjiRSdk.Status.modeName(it) }
+                        ?: "—"
+                    val params = (connected?.captureModeParams ?: connected?.captureSettings)?.let { " · $it" } ?: ""
+                    Text("Mode: $name$params · tap to switch")
                 }
             }
             // Keep the rarely used camera management away from the everyday buttons

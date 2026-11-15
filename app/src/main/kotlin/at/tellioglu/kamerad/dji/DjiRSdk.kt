@@ -192,9 +192,14 @@ object DjiRSdk {
         val mode: Int,
         val status: Int,
         val recordSeconds: Int,
+        val resolution: Int,
+        val fps: Int,
+        val eis: Int,
         val powerMode: Int,
         val nextMode: Int,
         val battery: Int,
+        /** 0 = general mode, 1..5 = the camera's own custom modes. */
+        val userMode: Int,
     ) {
         /** Photo or recording (the camera cannot tell the two apart in this byte). */
         val inCapture: Boolean get() = status == STATUS_PHOTO_OR_RECORDING
@@ -233,20 +238,110 @@ object DjiRSdk {
                 else -> "mode 0x%02X".format(mode)
             }
 
+            /**
+             * The current settings in short, e.g. "4K60/RS+" (video) or "L/16:9" (photo).
+             * Null when the camera reports values that aren't in the table (new firmware).
+             */
+            fun settingsText(mode: Int, resolution: Int, fps: Int, eis: Int): String? {
+                if (mode == MODE_PHOTO) {
+                    val size = when (resolution) {
+                        4 -> "L"
+                        3 -> "M"
+                        else -> null
+                    } ?: return null
+                    val burst = if (fps > 1) "×$fps" else ""
+                    return size + burst
+                }
+                val res = when (resolution) {
+                    10 -> "1080"
+                    16 -> "4K"
+                    45 -> "2.7K"
+                    66 -> "1080"
+                    67 -> "2.7K"
+                    95 -> "2.7K"
+                    103 -> "4K"
+                    109 -> "4K"
+                    else -> return null
+                }
+                val rate = when (fps) {
+                    1 -> 24
+                    2 -> 25
+                    3 -> 30
+                    4 -> 48
+                    5 -> 50
+                    6 -> 60
+                    7 -> 120
+                    8 -> 240
+                    10 -> 100
+                    19 -> 200
+                    else -> return null
+                }
+                val stabilization = when (eis) {
+                    1 -> "RS"
+                    2 -> "HS"
+                    3 -> "RS+"
+                    4 -> "HB"
+                    else -> null
+                }
+                return res + rate + (stabilization?.let { "/$it" } ?: "")
+            }
+
             fun parse(payload: ByteArray): Status? {
                 if (payload.size < 38) return null
                 return Status(
                     mode = payload[0].toInt() and 0xFF,
                     status = payload[1].toInt() and 0xFF,
                     recordSeconds = u16(payload, 5),
+                    resolution = payload[2].toInt() and 0xFF,
+                    fps = payload[3].toInt() and 0xFF,
+                    eis = payload[4].toInt() and 0xFF,
                     powerMode = payload[28].toInt() and 0xFF,
                     nextMode = payload[29].toInt() and 0xFF,
                     battery = payload[37].toInt() and 0xFF,
+                    userMode = payload[27].toInt() and 0xFF,
                 )
             }
 
             private fun u16(bytes: ByteArray, at: Int): Int =
                 (bytes[at].toInt() and 0xFF) or ((bytes[at + 1].toInt() and 0xFF) shl 8)
+        }
+    }
+
+    // ---- Mode info (1D/06) -----------------------------------------------------------------
+
+    /**
+     * The camera's own name for the current mode and its shooting settings (e.g. "My mode",
+     * "4K60/RS+"), pushed after a status change. Custom modes have no readable name otherwise.
+     */
+    data class ModeInfo(val name: String?, val params: String?) {
+        companion object {
+            private const val FIELD_SIZE = 21
+
+            fun parse(payload: ByteArray): ModeInfo? {
+                var name: String? = null
+                var params: String? = null
+                var i = 0
+                while (i + 1 < payload.size) {
+                    val type = payload[i].toInt() and 0xFF
+                    val length = payload[i + 1].toInt() and 0xFF
+                    val start = i + 2
+                    val text = if (start + length <= payload.size) {
+                        String(payload, start, minOf(length, FIELD_SIZE), Charsets.US_ASCII)
+                            .trim()
+                            .trimEnd('\u0000')
+                            .ifEmpty { null }
+                    } else {
+                        null
+                    }
+                    when (type) {
+                        0x01 -> name = text
+                        0x02 -> params = text
+                        else -> return ModeInfo(name, params)
+                    }
+                    i += 2 + FIELD_SIZE
+                }
+                return if (name != null || params != null) ModeInfo(name, params) else null
+            }
         }
     }
 

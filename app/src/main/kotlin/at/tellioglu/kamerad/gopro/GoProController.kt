@@ -81,6 +81,14 @@ sealed interface CameraState {
         val busy: Boolean = false,
         /** DJI capture mode (see [DjiRSdk.Status] mode constants), null when unknown. */
         val captureMode: Int? = null,
+        /** 0 = the camera's general mode, 1..5 = its custom modes, null when unknown. */
+        val userMode: Int? = null,
+        /** The mode's settings as read from the status push, e.g. "4K60/RS+". */
+        val captureSettings: String? = null,
+        /** The camera's own name for the mode (a custom mode's name), null when unknown. */
+        val captureModeName: String? = null,
+        /** The mode's shooting settings as the camera writes them, e.g. "4K60/RS+". */
+        val captureModeParams: String? = null,
     ) : CameraState
 }
 
@@ -113,19 +121,15 @@ object GoProController {
     private const val DJI_REMOTE_DEVICE_ID = 0x4B4D5244 // "KMRD"
     private val DJI_REMOTE_MAC = byteArrayOf(0x02, 0x00, 0x00, 0x00, 0x00, 0x01)
 
+    private const val PRESS = 0
+    private const val RELEASE = 1
+
     /** A camera that vanishes while its battery was at or below this level has probably run out of battery. */
     private const val EMPTY_BATTERY_THRESHOLD = 10
     private val LINGER = 2.minutes
     private val KEEP_ALIVE_INTERVAL = 3.seconds
     private val READY_TIMEOUT = 20.seconds
     private val DIRECT_CONNECT_TIMEOUT = 8.seconds
-    /** Capture modes the mode button cycles through. */
-    private val DJI_MODES = intArrayOf(
-        DjiRSdk.Status.MODE_VIDEO,
-        DjiRSdk.Status.MODE_PHOTO,
-        DjiRSdk.Status.MODE_SLOW_MOTION,
-    )
-
     private val RSSI_INTERVAL = 10.seconds
     private val PRESET_POLL_INTERVAL = 5.seconds
     private val ADVERTISING_LISTEN = 10.seconds
@@ -163,6 +167,7 @@ object GoProController {
 
     private var lastDjiRecording: Boolean? = null
     private var lastDjiMode: Int? = null
+    private var lastDjiUserMode: Int? = null
 
     /** The R SDK link of the current DJI session (null when not connected). */
     @Volatile
@@ -336,25 +341,17 @@ object GoProController {
         }
     }
 
-    /** Cycles a DJI camera through the capture modes (video, photo, slow-mo). Returns immediately. */
-    fun cycleCaptureMode(announce: Boolean = false) = runAction("Switching mode", wake = false) { connected ->
+    /**
+     * Cycles the camera's own quick-switch modes. They are configured on the camera, so this also
+     * goes through its custom modes, with the settings and names the user gave them.
+     */
+    fun cycleCaptureMode(announce: Boolean = false) = runAction("Switching mode", wake = false) {
         if (!isDji()) {
             if (announce) _notices.emit(Notice("Mode needs a DJI camera", null, isError = true))
             return@runAction
         }
-        val current = connected.captureMode
-        val index = current?.let { DJI_MODES.indexOf(it) } ?: -1
-        val next = DJI_MODES[(index + 1) % DJI_MODES.size]
-        event("DJI mode: ${current?.let { DjiRSdk.Status.modeName(it) } ?: "unknown"} -> ${DjiRSdk.Status.modeName(next)}")
-        val switched = setDjiCaptureMode(next)
-        if (announce) {
-            _notices.emit(
-                if (switched) {
-                    Notice("Mode: ${DjiRSdk.Status.modeName(next)}", isError = false)
-                } else {
-                    Notice("Mode change failed", "Is the camera recording?", isError = true)
-                },
-            )
+        if (sendDjiKey(DjiRSdk.Key.QUICK_SWITCH, "DJI quick switch", pressRelease = true) && announce) {
+            _notices.emit(Notice("Switching mode", isError = false))
         }
     }
 
@@ -693,6 +690,8 @@ object GoProController {
                         frame.payload.size >= 29 -> onDjiConnectionRequest(link, frame)
                     frame.cmdSet == DjiRSdk.CmdSet.CAMERA && frame.cmdId == DjiRSdk.CmdId.STATUS_PUSH ->
                         onDjiRSdkStatus(frame.payload)
+                    frame.cmdSet == DjiRSdk.CmdSet.CAMERA && frame.cmdId == DjiRSdk.CmdId.STATUS_PUSH_V2 ->
+                        onDjiModeInfo(frame.payload)
                 }
             }
         }
@@ -788,9 +787,11 @@ object GoProController {
                 event("DJI battery: ${status.battery}%")
             }
         }
-        if (status.mode != lastDjiMode) {
+        if (status.mode != lastDjiMode || status.userMode != lastDjiUserMode) {
             lastDjiMode = status.mode
-            event("DJI capture mode: ${DjiRSdk.Status.modeName(status.mode)}")
+            lastDjiUserMode = status.userMode
+            val custom = if (status.userMode in 1..5) ", custom mode ${status.userMode}" else ""
+            event("DJI capture mode: ${DjiRSdk.Status.modeName(status.mode)}$custom")
         }
         val recording = status.recording
         if (recording != lastDjiRecording) {
@@ -805,6 +806,19 @@ object GoProController {
                 busy = busy,
                 batteryPercent = if (status.battery in 0..100) status.battery else current.batteryPercent,
                 captureMode = status.mode,
+                userMode = status.userMode,
+                captureSettings = DjiRSdk.Status.settingsText(status.mode, status.resolution, status.fps, status.eis),
+                // The old name/settings belong to the previous mode until a new 1D/06 arrives
+                captureModeName = if (status.mode == current.captureMode && status.userMode == current.userMode) {
+                    current.captureModeName
+                } else {
+                    null
+                },
+                captureModeParams = if (status.mode == current.captureMode && status.userMode == current.userMode) {
+                    current.captureModeParams
+                } else {
+                    null
+                },
                 recordingSince = when {
                     !recording -> null
                     status.recordSeconds in 1..86400 -> SystemClock.elapsedRealtime() - status.recordSeconds * 1000L
@@ -814,20 +828,69 @@ object GoProController {
         }
     }
 
+    /** The mode's own name and shooting settings (`1D/06`), e.g. a custom mode and "4K60/RS+". */
+    private fun onDjiModeInfo(payload: ByteArray) {
+        val info = DjiRSdk.ModeInfo.parse(payload) ?: return
+        event("DJI mode info: ${info.name ?: "?"} / ${info.params ?: "?"}")
+        _state.update { current ->
+            if (current is CameraState.Connected) {
+                current.copy(captureModeName = info.name, captureModeParams = info.params)
+            } else {
+                current
+            }
+        }
+    }
+
     private fun isDji() = _pairedCamera.value?.brand == CameraBrand.DJI
 
     /** Short press of the camera's shutter button: starts/stops recording or takes a photo. */
     private suspend fun sendDjiShutter(snapshot: Boolean = false) {
+        sendDjiKey(
+            if (snapshot) DjiRSdk.Key.SNAPSHOT else DjiRSdk.Key.RECORD,
+            if (snapshot) "DJI snapshot press" else "DJI shutter press",
+        )
+    }
+
+    /**
+     * Reports a button press; false when the camera did not answer (asleep).
+     * @param pressRelease send a physical press and release instead of a single short-press event
+     *   (the camera's QS button only reacts to the former)
+     */
+    private suspend fun sendDjiKey(key: Int, what: String, pressRelease: Boolean = false): Boolean {
         val link = djiRsdk ?: throw IllegalStateException("DJI link not ready")
         if (!djiConnected) throw IllegalStateException("DJI not connected")
-        event(if (snapshot) "DJI snapshot press" else "DJI shutter press")
+        event(what)
+        if (pressRelease) {
+            val press = link.request(
+                DjiRSdk.CmdSet.GENERAL,
+                DjiRSdk.CmdId.KEY_REPORT,
+                DjiRSdk.keyReport(key, DjiRSdk.KeyReportMode.PRESS_RELEASE, PRESS),
+                timeout = 3.seconds,
+            )
+            delay(80)
+            val release = link.request(
+                DjiRSdk.CmdSet.GENERAL,
+                DjiRSdk.CmdId.KEY_REPORT,
+                DjiRSdk.keyReport(key, DjiRSdk.KeyReportMode.PRESS_RELEASE, RELEASE),
+                timeout = 3.seconds,
+            )
+            if (press == null || release == null) {
+                noteDjiAsleep()
+                return false
+            }
+            return true
+        }
         val answer = link.request(
             DjiRSdk.CmdSet.GENERAL,
             DjiRSdk.CmdId.KEY_REPORT,
-            DjiRSdk.keyReport(if (snapshot) DjiRSdk.Key.SNAPSHOT else DjiRSdk.Key.RECORD),
+            DjiRSdk.keyReport(key),
             timeout = 3.seconds,
         )
-        if (answer == null) noteDjiAsleep()
+        if (answer == null) {
+            noteDjiAsleep()
+            return false
+        }
+        return true
     }
 
     /**
@@ -852,25 +915,6 @@ object GoProController {
             DjiRSdk.powerMode(if (off) DjiRSdk.PowerMode.SLEEP else DjiRSdk.PowerMode.NORMAL),
             DjiRSdk.CmdType.WAIT_RESULT,
         )
-    }
-
-    /** Direct switch to a shooting mode; false when the camera refused (e.g. while recording). */
-    private suspend fun setDjiCaptureMode(mode: Int): Boolean {
-        val link = djiRsdk ?: throw IllegalStateException("DJI link not ready")
-        if (!djiConnected) throw IllegalStateException("DJI not connected")
-        val answer = link.request(
-            DjiRSdk.CmdSet.CAMERA,
-            DjiRSdk.CmdId.MODE_SWITCH,
-            DjiRSdk.modeSwitch(djiDeviceId, mode),
-            timeout = 3.seconds,
-        )
-        if (answer == null) {
-            noteDjiAsleep()
-            return false
-        }
-        val ret = answer.payload.firstOrNull()?.toInt() ?: -1
-        if (ret != 0) event("DJI mode switch refused (ret $ret)")
-        return ret == 0
     }
 
     private var lastAdvertisingHeard: Boolean? = null

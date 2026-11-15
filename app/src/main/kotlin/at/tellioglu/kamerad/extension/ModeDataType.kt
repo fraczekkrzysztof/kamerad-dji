@@ -11,8 +11,8 @@ import at.tellioglu.kamerad.gopro.GoProController
 class ModeDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {
     override fun clickAction(context: Context): Action = TileTapReceiver.tapAction(context, TileTapReceiver.ACTION_CYCLE_MODE)
 
-    // Longest name shown: "Hyperlapse"
-    override val titleWidthEm = 6f
+    // Fits a typical mode name at full size; longer custom names shrink
+    override val titleWidthEm = 8f
 
     override fun model(state: CameraState, pending: TapConfirmation.Pending?, compact: Boolean): TileModel =
         // Only DJI cameras have a mode the R SDK can switch
@@ -22,8 +22,13 @@ class ModeDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {
             TileModel.unavailable(state) ?: when (state) {
                 is CameraState.Off -> TileModel("Mode", "Camera off", TileModel.UNAVAILABLE)
                 is CameraState.Connected -> TileModel(
-                    state.captureMode?.let { DjiRSdk.Status.modeName(it) } ?: "Mode",
-                    if (state.recording) "Recording" else "Tap to switch",
+                    state.captureModeName
+                        ?: state.userMode?.takeIf { it in 1..5 }?.let { "C$it" }
+                        ?: state.captureMode?.let { DjiRSdk.Status.modeName(it) }
+                        ?: "Mode",
+                    state.captureModeParams
+                        ?: state.captureSettings
+                        ?: if (state.recording) "Recording" else "Tap to switch",
                     TileModel.READY_BLUE,
                 )
                 else -> error("unreachable")
