@@ -71,6 +71,14 @@ object DjiRSdk {
         const val SLEEP = 0x03
     }
 
+    /** `1D/05` push_mode: 0 off, 1 single, 2 periodic, 3 periodic + once after a change. */
+    object PushMode {
+        const val OFF = 0
+        const val SINGLE = 1
+        const val PERIODIC = 2
+        const val PERIODIC_AND_CHANGE = 3
+    }
+
     // ---- CRC -------------------------------------------------------------------------------
 
     /** CRC-16/ARC (reflected poly 0xA001) with DJI's init 0x3AA3, no final xor. */
@@ -184,8 +192,8 @@ object DjiRSdk {
         return out
     }
 
-    /** `push_mode` 3 = periodic + on change, `push_freq` 20 = 2 Hz. */
-    fun statusSubscription(pushMode: Int = 3, pushFrequency: Int = 20): ByteArray =
+    /** `push_mode` 3 = periodic + on change, `push_freq` 20 = 2 Hz (the camera accepts only 20). */
+    fun statusSubscription(pushMode: Int = PushMode.PERIODIC_AND_CHANGE, pushFrequency: Int = 20): ByteArray =
         byteArrayOf(pushMode.toByte(), pushFrequency.toByte(), 0x00, 0x00, 0x00, 0x00)
 
     fun powerMode(mode: Int): ByteArray = byteArrayOf(mode.toByte())

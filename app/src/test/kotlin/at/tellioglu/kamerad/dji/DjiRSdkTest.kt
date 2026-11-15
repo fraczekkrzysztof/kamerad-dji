@@ -137,4 +137,16 @@ class DjiRSdkTest {
             DjiRSdk.keyReport(DjiRSdk.Key.RECORD),
         )
     }
+
+    @Test
+    fun buildsStatusSubscriptionOffAndOn() {
+        assertArrayEquals(
+            byteArrayOf(0x00, 0x14, 0x00, 0x00, 0x00, 0x00),
+            DjiRSdk.statusSubscription(DjiRSdk.PushMode.OFF),
+        )
+        assertArrayEquals(
+            byteArrayOf(0x03, 0x14, 0x00, 0x00, 0x00, 0x00),
+            DjiRSdk.statusSubscription(),
+        )
+    }
 }

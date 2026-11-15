@@ -2,10 +2,14 @@ package at.tellioglu.kamerad.gopro
 
 import android.Manifest
 import android.bluetooth.BluetoothGattCharacteristic
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -128,13 +132,20 @@ object GoProController {
     /** A camera that vanishes while its battery was at or below this level has probably run out of battery. */
     private const val EMPTY_BATTERY_THRESHOLD = 10
     private val LINGER = 2.minutes
+
+    /** While the camera cannot be reached, holding the connection adds nothing: let go sooner. */
+    private val LINGER_UNREACHABLE = 30.seconds
     private val KEEP_ALIVE_INTERVAL = 3.seconds
     private val READY_TIMEOUT = 20.seconds
     private val DIRECT_CONNECT_TIMEOUT = 8.seconds
+
     private val RSSI_INTERVAL = 10.seconds
     private val PRESET_POLL_INTERVAL = 5.seconds
     private val ADVERTISING_LISTEN = 10.seconds
     private val BACKGROUND_CONNECT_WINDOW = 30.seconds
+
+    /** Nobody waits longer than this for a camera that is switched on while a tile is visible. */
+    private val MAX_RETRY_WAIT_WATCHING = 30.seconds
 
     /** How long the camera may take to report the mode it switched to (it animates its carousel). */
     private val MODE_SWITCH_SETTLE = 2.seconds
@@ -180,6 +191,10 @@ object GoProController {
     @Volatile
     private var djiConnected = false
 
+    /** The camera was put to sleep: it keeps the link but must not be sent anything. */
+    @Volatile
+    private var djiSleeping = false
+
     /** Device id the camera reported in its connection request; commands must carry it. */
     @Volatile
     private var djiDeviceId = 0
@@ -224,6 +239,13 @@ object GoProController {
     private val actionRunning = AtomicBoolean(false)
     private val qsRequests = Channel<Unit>(Channel.UNLIMITED)
 
+    /** Wakes the connection loop from its backoff wait: the user asked for the camera again. */
+    private val retryNow = Channel<Unit>(Channel.CONFLATED)
+
+    /** The display is on. A sleeping display has no consumer, so a DJI status stream is paused. */
+    private val _screenOn = MutableStateFlow(true)
+    private val screenOn: StateFlow<Boolean> = _screenOn.asStateFlow()
+
     @Volatile
     private var currentBle: GoProBle? = null
 
@@ -243,6 +265,7 @@ object GoProController {
         if (prefs.contains(KEY_EMPTY_PERCENT)) {
             _probablyEmpty.value = ProbablyEmpty(prefs.getInt(KEY_EMPTY_PERCENT, 0), prefs.getLong(KEY_EMPTY_AT, 0))
         }
+        watchScreen()
         scope.launch { manageConnection() }
         scope.launch { watchIdle() }
         scope.launch { watchBluetooth() }
@@ -288,9 +311,38 @@ object GoProController {
         }
     }
 
-    fun acquire() = users.update { it + 1 }
+    fun acquire() {
+        users.update { it + 1 }
+        // A tile or the app appeared: don't sit out a long backoff, try at once
+        retryNow.trySend(Unit)
+    }
 
     fun release() = users.update { maxOf(0, it - 1) }
+
+    /**
+     * Keeps the current state of the display. A sleeping display means nobody is looking at the
+     * tiles, so a 2 Hz DJI status stream is not needed until it comes back on.
+     */
+    private fun watchScreen() {
+        _screenOn.value = appContext.getSystemService(PowerManager::class.java)?.isInteractive ?: true
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val on = intent.action == Intent.ACTION_SCREEN_ON
+                _screenOn.value = on
+                // The user is looking again: don't make them wait out a backoff
+                if (on) retryNow.trySend(Unit)
+            }
+        }
+        ContextCompat.registerReceiver(
+            appContext,
+            receiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
 
     fun setPairedCamera(camera: PairedCamera?) {
         // Kept in the history so an unexpected unpairing can be traced to what triggered it
@@ -537,7 +589,7 @@ object GoProController {
             .map { it > 0 }
             .distinctUntilChanged()
             .transformLatest { active ->
-                if (!active) delay(LINGER)
+                if (!active) delay(lingerFor())
                 emit(active)
             }
             .onStart { emit(false) }
@@ -557,6 +609,40 @@ object GoProController {
      * (A DJI camera is handled inside [connectDjiLoop]: it keeps its Bluetooth link while asleep, so
      * the session must survive switching it off.)
      */
+    /**
+     * How long to keep the camera after the last consumer is gone. A working connection is held for
+     * page switches; an unreachable camera has nothing to hold, so let go sooner.
+     */
+    private fun lingerFor(): Duration {
+        // The shorter release is a DJI optimisation; GoPro keeps its previous behaviour unchanged.
+        if (_pairedCamera.value?.brand != CameraBrand.DJI) return LINGER
+        return if (sessionReady || _state.value is CameraState.Connected || _state.value is CameraState.Starting) {
+            LINGER
+        } else {
+            LINGER_UNREACHABLE
+        }
+    }
+
+    /**
+     * Waits after a failed attempt, backing off further each time. Returns true when a user action
+     * interrupted the wait, so the caller can try a direct connection at once.
+     */
+    private suspend fun waitBeforeRetry(backoff: ConnectionBackoff): Boolean {
+        // An acquire() during the attempt is a request to try again immediately
+        if (retryNow.tryReceive().isSuccess) {
+            backoff.reset()
+            return true
+        }
+        val cap = if (users.value > 0 && _screenOn.value) MAX_RETRY_WAIT_WATCHING else null
+        val wait = if (cap != null) backoff.next(cap) else backoff.next()
+        val kicked = withTimeoutOrNull(wait) {
+            retryNow.receive()
+            true
+        } ?: false
+        if (kicked) backoff.reset()
+        return kicked
+    }
+
     private suspend fun manageGoProConnection(camera: PairedCamera) {
         combine(switchedOff, _cameraModel) { off, model -> off to model }.collectLatest { (off, model) ->
             if (off) {
@@ -631,12 +717,16 @@ object GoProController {
      */
     private suspend fun connectDjiLoop(camera: PairedCamera) {
         var attempt = 0
+        val backoff = ConnectionBackoff()
         sessionReady = false
         while (true) {
             if (switchedOff.value) {
                 // Switched off from Kamerad: nothing to do until the user asks for the camera again
                 _state.value = CameraState.Off(canWake = false)
                 switchedOff.first { !it }
+                // The camera may have been switched on: try a direct connection first
+                attempt = 0
+                backoff.reset()
             }
             if (!hasBluetoothPermission()) {
                 _state.value = CameraState.NoPermission
@@ -653,6 +743,7 @@ object GoProController {
                 if (sessionReady) {
                     sessionReady = false
                     attempt = 0
+                    backoff.reset()
                 }
             } catch (e: TimeoutCancellationException) {
                 // Setup got no answer in time (e.g. the camera was still booting): retry
@@ -667,7 +758,7 @@ object GoProController {
             }
             if (switchedOff.value) continue
             _state.value = CameraState.Searching
-            delay(5.seconds)
+            if (waitBeforeRetry(backoff)) attempt = 0
         }
     }
 
@@ -700,6 +791,7 @@ object GoProController {
         )
         djiRsdk = link
         djiConnected = false
+        djiSleeping = false
 
         launch(start = CoroutineStart.UNDISPATCHED) {
             ble.notifications.collect { (uuid, data) -> link.onNotification(uuid, data) }
@@ -753,37 +845,47 @@ object GoProController {
         sessionReady = true
         event("DJI Action ready after ${elapsed()}")
 
+        // The camera pushes its status at 2 Hz (fixed). Pause it while nobody is looking: no tile /
+        // no app, or the display is off. Resubscribing makes the camera push the current status at
+        // once, so the tiles are up to date when they come back.
+        launch {
+            combine(users.map { it > 0 }, screenOn) { consumers, screen -> consumers && screen }
+                .distinctUntilChanged()
+                .collect { watching ->
+                    if (!djiConnected || djiSleeping || switchedOff.value) return@collect
+                    link.send(
+                        DjiRSdk.CmdSet.CAMERA,
+                        DjiRSdk.CmdId.STATUS_SUBSCRIPTION,
+                        DjiRSdk.statusSubscription(
+                            pushMode = if (watching) DjiRSdk.PushMode.PERIODIC_AND_CHANGE else DjiRSdk.PushMode.OFF,
+                        ),
+                        DjiRSdk.CmdType.WAIT_RESULT,
+                    )
+                }
+        }
+
         // Asleep (switched off from Kamerad): the Bluetooth link stays up, but the camera must not be
         // sent anything. It can only be woken with its own button (an app cannot send the wake packet
         // from a public address); switching it on drops the link, and the loop reconnects.
-        while (true) {
-            if (switchedOff.value) {
-                _state.value = CameraState.Off(canWake = false)
-                event("DJI asleep, keeping the link")
-                while (switchedOff.value) {
-                    val lost = withTimeoutOrNull(500) {
-                        ble.disconnected.await()
-                        true
-                    } ?: false
-                    if (lost) {
-                        // The camera was switched on with its button: it drops the link when it wakes
-                        event("DJI link gone while asleep (camera switched on?)")
-                        setSwitchedOff(false)
-                        break
-                    }
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            switchedOff.collect { off ->
+                if (off) {
+                    _state.value = CameraState.Off(canWake = false)
+                    event("DJI asleep, keeping the link")
                 }
-                if (ble.disconnected.isCompleted) break
             }
-            val lost = withTimeoutOrNull(500) {
-                ble.disconnected.await()
-                true
-            } ?: false
-            if (lost) break
+        }
+        ble.disconnected.await()
+        if (switchedOff.value) {
+            // The camera was switched on with its button: it drops the link when it wakes
+            event("DJI link gone while asleep (camera switched on?)")
+            setSwitchedOff(false)
         }
 
         event("DJI disconnected (${describeDisconnect(ble.disconnectStatus)})")
         djiRsdk = null
         djiConnected = false
+        djiSleeping = false
         coroutineContext.cancelChildren()
     }
 
@@ -802,12 +904,8 @@ object GoProController {
         link.respond(frame, DjiRSdk.connectionResponse(DJI_REMOTE_DEVICE_ID, retCode = 0, cameraNumber = 0))
         djiConnected = true
         event("DJI RSDK connected")
-        link.send(
-            DjiRSdk.CmdSet.CAMERA,
-            DjiRSdk.CmdId.STATUS_SUBSCRIPTION,
-            DjiRSdk.statusSubscription(),
-            DjiRSdk.CmdType.WAIT_RESULT,
-        )
+        // The initial subscription is sent once the session is ready, and only while somebody is
+        // watching (see the subscription collector in runDjiSession).
     }
 
     /** Camera status push (`1D/02`): battery, capture mode and recording state. */
@@ -935,6 +1033,7 @@ object GoProController {
      */
     private fun noteDjiAsleep() {
         event("DJI camera does not answer (asleep)")
+        djiSleeping = true
         setSwitchedOff(true)
         _state.value = CameraState.Off(canWake = false)
         _notices.tryEmit(Notice("Camera is asleep", "Switch it on with its button", isError = true))
@@ -944,12 +1043,18 @@ object GoProController {
         val link = djiRsdk ?: throw IllegalStateException("DJI link not ready")
         if (!djiConnected) throw IllegalStateException("DJI not connected")
         event(if (off) "DJI sleep" else "DJI normal power")
-        link.send(
-            DjiRSdk.CmdSet.GENERAL,
-            DjiRSdk.CmdId.POWER_MODE,
-            DjiRSdk.powerMode(if (off) DjiRSdk.PowerMode.SLEEP else DjiRSdk.PowerMode.NORMAL),
-            DjiRSdk.CmdType.WAIT_RESULT,
-        )
+        if (off) djiSleeping = true
+        try {
+            link.send(
+                DjiRSdk.CmdSet.GENERAL,
+                DjiRSdk.CmdId.POWER_MODE,
+                DjiRSdk.powerMode(if (off) DjiRSdk.PowerMode.SLEEP else DjiRSdk.PowerMode.NORMAL),
+                DjiRSdk.CmdType.WAIT_RESULT,
+            )
+        } catch (e: Exception) {
+            if (off) djiSleeping = false
+            throw e
+        }
     }
 
     private var lastAdvertisingHeard: Boolean? = null
