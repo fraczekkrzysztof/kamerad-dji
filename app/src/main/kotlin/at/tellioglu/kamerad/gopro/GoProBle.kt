@@ -36,7 +36,16 @@ import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-data class FoundCamera(val address: String, val name: String)
+enum class CameraBrand {
+    GOPRO,
+    DJI,
+}
+
+data class FoundCamera(
+    val address: String,
+    val name: String,
+    val brand: CameraBrand = CameraBrand.GOPRO,
+)
 
 private fun Context.bluetoothAdapter() =
     getSystemService(BluetoothManager::class.java)?.adapter ?: throw IOException("Bluetooth not available")
@@ -75,23 +84,40 @@ fun bluetoothStateChanges(context: Context): Flow<Int> = callbackFlow {
     awaitClose { context.unregisterReceiver(receiver) }
 }
 
-/** Scans for advertising GoPro cameras until the flow is cancelled. */
+/** Scans for advertising GoPro and DJI cameras until the flow is cancelled. */
 @SuppressLint("MissingPermission")
 fun scanForCameras(context: Context): Flow<FoundCamera> = callbackFlow {
     val scanner = context.bluetoothAdapter().bluetoothLeScanner ?: throw IOException("Bluetooth is off")
     val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val name = result.scanRecord?.deviceName ?: result.device.name ?: result.device.address
-            trySend(FoundCamera(result.device.address, name))
+            val device = result.device
+            val scanRecord = result.scanRecord
+            val name = scanRecord?.deviceName ?: device.name ?: ""
+            val serviceUuids = scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()
+
+            val isGoPro = serviceUuids.contains(GoProUuids.ADVERTISED_SERVICE) ||
+                    name.contains("GoPro", ignoreCase = true) ||
+                    name.contains("HERO", ignoreCase = true)
+
+            val isDji = serviceUuids.any { it.toString().startsWith("0000fff0", ignoreCase = true) } ||
+                    name.contains("Action", ignoreCase = true) ||
+                    name.contains("Osmo", ignoreCase = true) ||
+                    name.contains("DJI", ignoreCase = true)
+
+            if (isGoPro || isDji) {
+                val brand = if (isDji) CameraBrand.DJI else CameraBrand.GOPRO
+                val displayName = name.ifEmpty { if (isDji) "DJI Camera" else "GoPro Camera" }
+                EventLog.add("Discovered ${brand.name}: $displayName (${device.address})")
+                trySend(FoundCamera(device.address, displayName, brand))
+            }
         }
 
         override fun onScanFailed(errorCode: Int) {
             close(IOException("Bluetooth scan failed ($errorCode)"))
         }
     }
-    val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(GoProUuids.ADVERTISED_SERVICE)).build()
     val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-    scanner.startScan(listOf(filter), settings, callback)
+    scanner.startScan(null, settings, callback)
     awaitClose { scanner.stopScan(callback) }
 }
 

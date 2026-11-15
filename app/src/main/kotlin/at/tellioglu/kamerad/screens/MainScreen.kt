@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import at.tellioglu.kamerad.BuildConfig
+import at.tellioglu.kamerad.gopro.CameraBrand
 import at.tellioglu.kamerad.gopro.CameraState
 import at.tellioglu.kamerad.gopro.EventLog
 import at.tellioglu.kamerad.gopro.FoundCamera
@@ -112,7 +113,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
         scope.launch {
             try {
                 bondWithCamera(context, camera.address)
-                GoProController.setPairedCamera(PairedCamera(camera.address, camera.name))
+                GoProController.setPairedCamera(PairedCamera(camera.address, camera.name, camera.brand))
                 found.clear()
                 showPairing = false
                 // The screen now shows the camera and its status; no extra confirmation needed
@@ -207,7 +208,8 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
 
         Text(if (camera == null) "Pair a camera" else "Pair a different camera", style = MaterialTheme.typography.titleMedium)
         Text(
-            "On the GoPro: swipe down, then Preferences → Wireless Connections → Connect Device → GoPro Quik App. " +
+            "• GoPro: Preferences → Wireless Connections → Connect Device → GoPro Quik App\n" +
+                "• DJI: Settings → Wireless Connection → Bluetooth Remote Controller\n" +
                 "Then search here and tap your camera.",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -226,7 +228,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
                         .padding(vertical = 12.dp),
                 ) {
                     Text(found.name, style = MaterialTheme.typography.bodyLarge)
-                    Text(found.address, style = MaterialTheme.typography.bodySmall)
+                    Text("${found.brand.name} • ${found.address}", style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider()
             }

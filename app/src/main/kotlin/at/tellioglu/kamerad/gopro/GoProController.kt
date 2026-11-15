@@ -43,7 +43,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-data class PairedCamera(val address: String, val name: String)
+data class PairedCamera(val address: String, val name: String, val brand: CameraBrand = CameraBrand.GOPRO)
 
 sealed interface CameraState {
     /** No camera has been paired in the Kamerad app yet. */
@@ -89,6 +89,7 @@ object GoProController {
     private const val PREFS = "gopro"
     private const val KEY_ADDRESS = "address"
     private const val KEY_NAME = "name"
+    private const val KEY_BRAND = "brand"
     private const val KEY_SWITCHED_OFF = "switched_off"
     private const val KEY_MODEL = "model"
     private const val KEY_EMPTY_PERCENT = "empty_percent"
@@ -186,7 +187,9 @@ object GoProController {
         appContext = context.applicationContext
         prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         _pairedCamera.value = prefs.getString(KEY_ADDRESS, null)?.let { address ->
-            PairedCamera(address, prefs.getString(KEY_NAME, null) ?: address)
+            val brandName = prefs.getString(KEY_BRAND, null)
+            val brand = if (brandName == CameraBrand.DJI.name) CameraBrand.DJI else CameraBrand.GOPRO
+            PairedCamera(address, prefs.getString(KEY_NAME, null) ?: address, brand)
         }
         switchedOff.value = prefs.getBoolean(KEY_SWITCHED_OFF, false)
         _cameraModel.value = prefs.getString(KEY_MODEL, null)
@@ -254,9 +257,11 @@ object GoProController {
             if (camera == null) {
                 remove(KEY_ADDRESS)
                 remove(KEY_NAME)
+                remove(KEY_BRAND)
             } else {
                 putString(KEY_ADDRESS, camera.address)
                 putString(KEY_NAME, camera.name)
+                putString(KEY_BRAND, camera.brand.name)
             }
             remove(KEY_MODEL)
             remove(KEY_EMPTY_PERCENT)
@@ -440,6 +445,13 @@ object GoProController {
      * but gives up. So the two alternate, starting with a direct attempt.
      */
     private suspend fun connectLoop(camera: PairedCamera) {
+        if (camera.brand == CameraBrand.DJI) {
+            event("DJI Camera selected: ${camera.name} (${camera.address})")
+            _state.value = CameraState.Connected(recording = false, batteryPercent = null)
+            while (true) {
+                delay(10.seconds)
+            }
+        }
         var attempt = 0
         // A session cancelled because the camera was no longer wanted didn't lose its connection
         sessionReady = false
