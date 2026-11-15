@@ -158,6 +158,12 @@ object GoProController {
      */
     private val QS_CAROUSEL_INTERVAL = 1.seconds
 
+    /**
+     * Status pushes arrive at about 1.5 Hz. A camera that powers itself off stops pushing but keeps
+     * the Bluetooth link, so a pause this long means it is off, not that a single frame was lost.
+     */
+    private val STATUS_SILENCE_TIMEOUT = 10.seconds
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
@@ -253,6 +259,9 @@ object GoProController {
     private val actionRunning = AtomicBoolean(false)
     private val qsRequests = Channel<Unit>(Channel.UNLIMITED)
     private val qsPending = AtomicInteger(0)
+
+    /** One signal per status push, so the silence watchdog can wait instead of polling. */
+    private val djiStatusUpdates = Channel<Unit>(Channel.CONFLATED)
 
     /** A quick-switch series is running: tiles must not swap their view under the user's finger. */
     private val _qsActive = MutableStateFlow(false)
@@ -896,23 +905,42 @@ object GoProController {
         sessionReady = true
         event("DJI Action ready after ${elapsed()}")
 
+        val watching = combine(users.map { it > 0 }, screenOn) { consumers, screen -> consumers && screen }
+            .distinctUntilChanged()
+
         // The camera pushes its status at 2 Hz (fixed). Pause it while nobody is looking: no tile /
         // no app, or the display is off. Resubscribing makes the camera push the current status at
         // once, so the tiles are up to date when they come back.
         launch {
-            combine(users.map { it > 0 }, screenOn) { consumers, screen -> consumers && screen }
-                .distinctUntilChanged()
-                .collect { watching ->
-                    if (!djiConnected || djiSleeping || switchedOff.value) return@collect
-                    link.send(
-                        DjiRSdk.CmdSet.CAMERA,
-                        DjiRSdk.CmdId.STATUS_SUBSCRIPTION,
-                        DjiRSdk.statusSubscription(
-                            pushMode = if (watching) DjiRSdk.PushMode.PERIODIC_AND_CHANGE else DjiRSdk.PushMode.OFF,
-                        ),
-                        DjiRSdk.CmdType.WAIT_RESULT,
-                    )
+            watching.collect { watchingNow ->
+                if (!djiConnected || djiSleeping || switchedOff.value) return@collect
+                link.send(
+                    DjiRSdk.CmdSet.CAMERA,
+                    DjiRSdk.CmdId.STATUS_SUBSCRIPTION,
+                    DjiRSdk.statusSubscription(
+                        pushMode = if (watchingNow) DjiRSdk.PushMode.PERIODIC_AND_CHANGE else DjiRSdk.PushMode.OFF,
+                    ),
+                    DjiRSdk.CmdType.WAIT_RESULT,
+                )
+            }
+        }
+
+        // A camera that powers itself off stops pushing status while the Bluetooth link stays up, so
+        // without this the tiles would keep showing it as Connected until a command goes unanswered.
+        // Only the subscription being on proves silence, and the watchdog sends nothing: a camera
+        // that is off must not be woken with commands.
+        launch {
+            watching.collectLatest { watchingNow ->
+                if (!watchingNow || !djiConnected || djiSleeping || switchedOff.value) return@collectLatest
+                // A signal left over from before the pause would hide the first timeout
+                while (djiStatusUpdates.tryReceive().isSuccess) { }
+                while (true) {
+                    val status = withTimeoutOrNull(STATUS_SILENCE_TIMEOUT) { djiStatusUpdates.receive() }
+                    if (status != null) continue
+                    if (djiSleeping || switchedOff.value) return@collectLatest
+                    if (_state.value is CameraState.Connected) noteDjiSilent()
                 }
+            }
         }
 
         // Asleep (switched off from Kamerad): the Bluetooth link stays up, but the camera must not be
@@ -961,7 +989,14 @@ object GoProController {
 
     /** Camera status push (`1D/02`): battery, capture mode and recording state. */
     private fun onDjiRSdkStatus(payload: ByteArray) {
+        // Any status frame proves the camera is alive, even when this payload cannot be parsed
+        djiStatusUpdates.trySend(Unit)
         val status = DjiRSdk.Status.parse(payload) ?: return
+        if (_state.value is CameraState.Off && !djiSleeping && !switchedOff.value) {
+            // A status frame after the silence: the camera did not power off after all
+            event("DJI status is back: camera is on")
+            _state.value = CameraState.Connected()
+        }
         if (status.battery in 0..100) {
             if (lastBattery != status.battery) prefs.edit().putInt(KEY_LAST_BATTERY, status.battery).apply()
             lastBattery = status.battery
@@ -1097,6 +1132,17 @@ object GoProController {
         setSwitchedOff(true)
         _state.value = CameraState.Off(canWake = false)
         _notices.tryEmit(Notice("Camera is asleep", "Switch it on with its button", isError = true))
+    }
+
+    /**
+     * The camera stopped pushing status while the subscription is active: it powered itself off and
+     * kept the Bluetooth link. Show it as off without sending anything, so the UI does not stay on
+     * the last status. A later status frame brings it back if this was only a pause.
+     */
+    private fun noteDjiSilent() {
+        event("DJI status silent for ${STATUS_SILENCE_TIMEOUT.inWholeSeconds} s: camera is off")
+        _state.value = CameraState.Off(canWake = false)
+        _notices.tryEmit(Notice("Camera is off", "Switch it on with its button", isError = true))
     }
 
     private suspend fun setDjiPower(off: Boolean) {
