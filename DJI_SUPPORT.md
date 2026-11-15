@@ -21,7 +21,7 @@ and were verified on an Action 4; each statement is sourced in the two documents
 | Sleep | Camera power mode `00/1A` with `0x03` |
 | Wake | Camera's own button only — an app cannot send DJI's wake packet (see known issues) |
 | Battery, mode, recording state | Status push `1D/02` |
-| Mode switch | QS key report (`00/11`, key `0x02`), which cycles the camera's own quick-switch modes (C1–C5); presses are queued and paced inside the camera's carousel window |
+| Mode switch | QS key report (`00/11`, key `0x02`), which cycles the camera's own quick-switch modes (C1–C5); presses are queued and paced inside the camera's carousel window, and the tiles keep their view stable during the series so rapid taps are not lost |
 | Mode settings | Composed from `1D/02`, e.g. `4K60/RS+`, shown with the mode |
 | Ride fields | Camera Record, Camera Battery, Camera On/Off, Camera Mode |
 | App controls | Record, power, mode, idle switch-off |

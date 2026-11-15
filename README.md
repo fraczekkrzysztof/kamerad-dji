@@ -98,6 +98,7 @@ Either way, Kamerad now appears under **Extensions** on the Karoo.
 - Kamerad keeps the camera awake while a Kamerad tile is on a ride page or the app is open. Karoo keeps the page views alive when you switch pages, so the camera stays connected; when the ride ends, Kamerad lets go after two minutes (30 seconds if the camera is unreachable), and the camera's own Auto Power Off takes over. A running recording continues, and the tile shows it again when you come back.
 - While the Karoo display is off, Kamerad pauses the camera's status updates; they resume when you turn it back on.
 - If the camera is off, Kamerad waits longer between connection attempts. Tap a tile to retry immediately. It never sends anything to a camera it has put to sleep.
+- Kamerad queues quick mode taps and keeps the mode tile still during the series, so all taps reach the camera. The tile shows the final mode when the series ends.
 - While a tile is on screen, Kamerad switches the camera off after 5 minutes without recording (adjustable in the app). It never stops a recording.
 - The GoPro talks to only one device at a time. If the GoPro Quik app on your phone is connected to it, Kamerad can't reach the camera and keeps saying "Waiting…". Close Quik while you ride, or turn off Quik's Bluetooth permission in your phone's settings.
 - To change or remove a Kamerad tile, use **Profiles → Data pages** on the Karoo. During a ride, tapping a Kamerad tile records or switches the camera, so the Karoo's own editing doesn't open there.
