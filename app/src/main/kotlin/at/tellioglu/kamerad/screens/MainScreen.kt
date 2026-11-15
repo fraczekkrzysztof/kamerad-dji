@@ -78,10 +78,11 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
     // Messages belong to the pairing in progress; drop them when the paired camera changes (e.g. "Forget camera")
     LaunchedEffect(paired) { message = null }
 
-    // Refresh the recording timer
+    // Refresh the recording timer, and only then: a running clock is the only thing that changes by itself
     var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) {
-        while (true) {
+    val recording = (state as? CameraState.Connected)?.recording == true
+    LaunchedEffect(recording) {
+        while (recording) {
             now = SystemClock.elapsedRealtime()
             delay(1000)
         }
@@ -290,8 +291,13 @@ private fun HelpScreen(onClose: () -> Unit) {
         )
         HelpItem(
             "Does the recording stop when I go to another page?",
-            "No. Kamerad keeps the camera awake only while a Kamerad tile is on screen. Two minutes after you switch to another page, it lets go, " +
-                "and the GoPro’s own Auto Power Off takes over. A running recording continues, and the tile shows it again when you come back.",
+            "No. Karoo keeps the page views alive when you switch pages, so the camera stays connected. When the ride ends, Kamerad lets go after two minutes " +
+                "(30 seconds if the camera is unreachable), and the camera’s own Auto Power Off takes over. A running recording continues, and the tile shows it again when you come back.",
+        )
+        HelpItem(
+            "Why does the camera mode not change on the first tap?",
+            "The camera opens its quick-switch carousel on the first tap. Tap again while the carousel is visible to move to the next mode. " +
+                "Taps are queued, so a quick series cycles through the modes.",
         )
         HelpItem(
             "Why did the camera switch off?",

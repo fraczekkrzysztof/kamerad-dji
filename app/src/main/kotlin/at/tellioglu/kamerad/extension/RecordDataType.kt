@@ -41,6 +41,9 @@ class RecordDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID)
             else -> error("unreachable")
         }
 
+    // The only tile with a clock: the recording time changes every second, nothing else does
+    override fun ticks(state: CameraState) = state is CameraState.Connected && state.recording
+
     override fun previewModel(compact: Boolean) =
         TileModel("● REC", "Tap to record", TileModel.READY_BLUE, subtitleBattery = SAMPLE_BATTERY.takeUnless { compact })
 

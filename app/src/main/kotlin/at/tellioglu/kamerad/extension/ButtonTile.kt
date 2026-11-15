@@ -41,10 +41,14 @@ import io.hammerhead.karooext.models.ViewConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -112,7 +116,7 @@ sealed interface TileIcon {
  * Graphical, tappable in-ride field without the Karoo header, rendered from the camera state.
  * The camera is kept connected while the field is on screen.
  */
-@OptIn(ExperimentalGlanceRemoteViewsApi::class)
+@OptIn(ExperimentalGlanceRemoteViewsApi::class, ExperimentalCoroutinesApi::class)
 abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeImpl(extension, typeId) {
     private val glance = GlanceRemoteViews()
 
@@ -128,6 +132,12 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
      * @param compact the field is narrow (half width or less); leave out secondary information
      */
     abstract fun model(state: CameraState, pending: TapConfirmation.Pending?, compact: Boolean): TileModel
+
+    /**
+     * Whether the content changes with time and therefore needs a one-second ticker. Only the
+     * recording timer does; battery, power and mode tiles are driven by the camera state alone.
+     */
+    open fun ticks(state: CameraState): Boolean = false
 
     /** Sample content shown while the Karoo page is edited: tiles don't connect to the camera there. */
     abstract fun previewModel(compact: Boolean): TileModel
@@ -154,12 +164,22 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
         // Half-width fields (30 of 60 grid columns) or narrower
         val compact = config.gridSize.first <= 30
         val logoSize = if (compact) COMPACT_LOGO_SIZE_DP else LOGO_SIZE_DP
-        val ticker = flow {
-            while (true) {
-                emit(Unit)
-                delay(1000)
+        // Only a tile that shows a clock needs a ticker; the others update on camera state changes.
+        val ticker = GoProController.state
+            .map { ticks(it) }
+            .distinctUntilChanged()
+            .flatMapLatest { ticking ->
+                if (ticking) {
+                    flow {
+                        while (true) {
+                            emit(Unit)
+                            delay(1000)
+                        }
+                    }
+                } else {
+                    flowOf(Unit)
+                }
             }
-        }
         val job = CoroutineScope(Dispatchers.IO).launch {
             combine(GoProController.state, TapConfirmation.pending, GoProController.probablyEmpty, ticker) { state, pending, _, _ ->
                 if (config.preview) previewModel(compact) else model(state, pending, compact)
