@@ -625,6 +625,9 @@ object GoProController {
      * then). A sleeping DJI camera cannot be woken from an Android app: the wake advertisement would
      * have to come from a public own address, which needs a privileged permission. Switching the
      * camera on with its own button drops the link, and the loop reconnects.
+     *
+     * Do not add wake advertising or data writes while asleep again; see `DJI_KNOWN_ISSUES.md` and
+     * `docs/DJI_PROTOCOL.md`.
      */
     private suspend fun connectDjiLoop(camera: PairedCamera) {
         var attempt = 0

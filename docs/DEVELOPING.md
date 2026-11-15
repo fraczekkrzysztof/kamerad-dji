@@ -14,9 +14,19 @@ If several devices are connected, pick the Karoo with `ANDROID_SERIAL=<serial> .
 
 ## Code layout
 
-- `app/src/main/kotlin/at/tellioglu/kamerad/gopro/`: Bluetooth connection to the GoPro (Open GoPro protocol)
+- `app/src/main/kotlin/at/tellioglu/kamerad/gopro/`: Bluetooth connection to the cameras (Open GoPro protocol, DJI session)
+- `app/src/main/kotlin/at/tellioglu/kamerad/dji/`: DJI R SDK protocol (frames, CRCs, commands, status)
 - `app/src/main/kotlin/at/tellioglu/kamerad/extension/`: the Karoo extension, i.e. the three tiles and the button action
 - `app/src/main/kotlin/at/tellioglu/kamerad/screens/`: the small app screen (pairing, status, About)
+
+## DJI camera support
+
+Before changing the DJI code read, in this order:
+
+1. [DJI_PROTOCOL.md](DJI_PROTOCOL.md) — wire format, commands, status offsets
+2. [../DJI_KNOWN_ISSUES.md](../DJI_KNOWN_ISSUES.md) — verified findings and the list of things that
+   were tried and do not work (wake advertising, DUML control, `1D/04` for custom modes, tight QS
+   loops). Do not "fix" those again without new evidence from the camera.
 
 ## Publishing a release
 

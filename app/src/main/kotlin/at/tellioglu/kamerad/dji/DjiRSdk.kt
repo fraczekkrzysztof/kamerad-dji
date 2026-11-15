@@ -8,6 +8,10 @@ import java.io.ByteArrayOutputStream
  * commands on (record, photo, mode, sleep, status).
  *
  * Official reference: https://github.com/dji-sdk/Osmo-GPS-Controller-Demo
+ *
+ * Wire details (frame layout, CRCs, commands, status offsets): `docs/DJI_PROTOCOL.md`.
+ * Before changing DJI behaviour read `DJI_KNOWN_ISSUES.md`: it lists what was already tried and
+ * does not work (wake advertising, DUML control, `1D/04` for custom modes, tight QS loops).
  */
 object DjiRSdk {
     const val SOF = 0xAA

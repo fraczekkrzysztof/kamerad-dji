@@ -2,7 +2,11 @@
 
 Summary of the DJI support work in **Kamerad**, a Hammerhead Karoo 3 extension that controls action cameras from ride data fields. Tested on a **DJI Osmo Action 4**; GoPro support is unchanged.
 
-Protocol findings, verified behaviour and open questions are in [DJI_KNOWN_ISSUES.md](DJI_KNOWN_ISSUES.md).
+Documentation:
+
+- [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md) — wire-level reference: frames, CRCs, commands, status offsets
+- [DJI_KNOWN_ISSUES.md](DJI_KNOWN_ISSUES.md) — verified findings, what not to retry, open questions
+- this file — features, code map, build and limitations
 
 ## Features
 
@@ -21,6 +25,7 @@ Protocol findings, verified behaviour and open questions are in [DJI_KNOWN_ISSUE
 ## Protocol in one paragraph
 
 DJI cameras do **not** take commands over DUML (`0x55`). Control uses the **DJI R SDK protocol** (`0xAA`), the same one the official Bluetooth remote uses: `AA | ver/len:2 | cmdType | enc | res:3 | seq:2 | crc16 | cmdSet | cmdId | payload | crc32`. CRC16 is reflected poly `0xA001` with init `0x3AA3`; CRC32 is reflected poly `0xEDB88320` with init `0x3AA3`, no final xor. Frames are written to `0xFFF5` (no response) and notifications arrive on `0xFFF4`. Reference: [dji-sdk/Osmo-GPS-Controller-Demo](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo).
+Full field tables and verified examples: [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md).
 
 ## Code map
 
