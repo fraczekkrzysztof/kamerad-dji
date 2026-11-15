@@ -112,7 +112,9 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
         message = "Pairing with ${camera.name}…"
         scope.launch {
             try {
-                bondWithCamera(context, camera.address)
+                if (camera.brand == CameraBrand.GOPRO) {
+                    bondWithCamera(context, camera.address)
+                }
                 GoProController.setPairedCamera(PairedCamera(camera.address, camera.name, camera.brand))
                 found.clear()
                 showPairing = false

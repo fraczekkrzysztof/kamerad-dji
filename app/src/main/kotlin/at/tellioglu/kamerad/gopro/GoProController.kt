@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import at.tellioglu.kamerad.dji.DjiCommands
+import at.tellioglu.kamerad.dji.DjiUuids
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -446,11 +448,8 @@ object GoProController {
      */
     private suspend fun connectLoop(camera: PairedCamera) {
         if (camera.brand == CameraBrand.DJI) {
-            event("DJI Camera selected: ${camera.name} (${camera.address})")
-            _state.value = CameraState.Connected(recording = false, batteryPercent = null)
-            while (true) {
-                delay(10.seconds)
-            }
+            connectDjiLoop(camera)
+            return
         }
         var attempt = 0
         // A session cancelled because the camera was no longer wanted didn't lose its connection
@@ -493,6 +492,80 @@ object GoProController {
             _state.value = CameraState.Searching
             delay(5.seconds)
         }
+    }
+
+    private suspend fun connectDjiLoop(camera: PairedCamera) {
+        var attempt = 0
+        sessionReady = false
+        while (true) {
+            if (!hasBluetoothPermission()) {
+                _state.value = CameraState.NoPermission
+                delay(5.seconds)
+                continue
+            }
+            _state.value = CameraState.Searching
+            val direct = attempt++ % 2 == 0
+            val ble = GoProBle(appContext, camera.address, autoConnect = !direct)
+            currentBle = ble
+            try {
+                runDjiSession(ble, camera, linkTimeout = if (direct) DIRECT_CONNECT_TIMEOUT else BACKGROUND_CONNECT_WINDOW)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                event("DJI session error: ${e.message}")
+            } finally {
+                currentBle = null
+                ble.close()
+            }
+            _state.value = CameraState.Searching
+            delay(5.seconds)
+        }
+    }
+
+    private suspend fun runDjiSession(ble: GoProBle, camera: PairedCamera, linkTimeout: Duration) = coroutineScope {
+        event("Connecting to DJI Action (${camera.address})...")
+        val started = SystemClock.elapsedRealtime()
+        fun elapsed() = "${(SystemClock.elapsedRealtime() - started) / 1000.0} s"
+
+        val answered = ble.connect(linkTimeout, onLinkUp = {
+            _state.value = CameraState.Starting
+            event("DJI link up after ${elapsed()}")
+        })
+        if (!answered) {
+            event("DJI camera not answering within timeout")
+            return@coroutineScope
+        }
+
+        event("DJI services discovered after ${elapsed()}")
+
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            ble.notifications.collect { (uuid, data) ->
+                val hex = data.joinToString(" ") { "%02X".format(it) }
+                event("DJI notify $uuid: $hex (len=${data.size})")
+            }
+        }
+
+        try {
+            ble.enableNotifications(DjiUuids.PAIRING_AND_TELEMETRY)
+            event("Subscribed to DJI notifications on 0xFFF4")
+        } catch (e: Exception) {
+            event("Failed subscribing to 0xFFF4: ${e.message}")
+        }
+
+        try {
+            ble.write(DjiUuids.PAIRING_AND_TELEMETRY, DjiCommands.PAIR_TRIGGER)
+            event("Sent handshake [01 00] to DJI 0xFFF4")
+        } catch (e: Exception) {
+            event("Failed writing pair trigger: ${e.message}")
+        }
+
+        _state.value = CameraState.Connected(recording = false, batteryPercent = null)
+        sessionReady = true
+        event("DJI Action ready after ${elapsed()}")
+
+        ble.disconnected.await()
+        event("DJI disconnected (${describeDisconnect(ble.disconnectStatus)})")
+        coroutineContext.cancelChildren()
     }
 
     private var lastAdvertisingHeard: Boolean? = null

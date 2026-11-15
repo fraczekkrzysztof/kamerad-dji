@@ -276,10 +276,14 @@ class GoProBle(private val context: Context, address: String, private val autoCo
         return true
     }
 
-    suspend fun write(uuid: UUID, value: ByteArray) {
+    suspend fun write(
+        uuid: UUID,
+        value: ByteArray,
+        writeType: Int = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+    ) {
         op("Write $uuid") { gatt ->
             val characteristic = gatt.characteristic(uuid)
-            characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            characteristic.writeType = writeType
             @Suppress("DEPRECATION")
             characteristic.value = value
             @Suppress("DEPRECATION")
