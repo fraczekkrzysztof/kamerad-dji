@@ -57,6 +57,7 @@ It records the whole session (handshake, battery, mode, key presses, sleep) and 
 - **Waking a sleeping camera from the phone is impossible on Android.** The camera only accepts DJI's wake advertisement from a public BLE own address, which needs a privileged permission, and Android cannot force the advertising address to match the GATT connection. Sleep from the app works; wake is done with the camera's own button, after which the app reconnects automatically.
 - **Custom mode names** ("Wide", "Zwolnione tempo") are not available on Osmo Action 4: the camera does not send `1D/06`, which carries the name. The app shows `C1`–`C5` plus settings instead; cameras that send `1D/06` show their names.
 - Mode switching goes through the camera's quick-switch list, so the order is the one configured on the camera. While the camera's QS carousel is open, a switch only scrolls it.
+- **The lens/FOV** (Wide, Ultra Wide, …) cannot be shown: the status field meant for it (`1D/02` offset 7) is reserved and stays `0x00` on an Action 4, also when modes are switched with QS.
 
 ## Next steps
 

@@ -101,7 +101,8 @@ Verified payload from an Action 4 in custom mode 1, 4K60, RS+:
 ### Mode name and parameters (`1D/06`)
 
 Sent by the camera after a status change **only on cameras using the newer protocol** (Osmo Action 5
-Pro, Osmo 360). Action 4 never sends it, so custom mode names are unavailable there.
+Pro, Osmo 360). Action 4 never sends it: logs of several QS mode switches contained only `1D/02`
+frames, so custom mode names and any lens information in the parameter string are unavailable there.
 
 ```
 01 <name_len> <name[21] ASCII> 02 <param_len> <param[21] ASCII>

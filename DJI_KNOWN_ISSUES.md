@@ -46,9 +46,10 @@ Tested on an Osmo Action 4 with a Hammerhead Karoo 3. Everything below was verif
 
 `1D/02` has `fov_type` at offset 7, but the docs mark it "reserved" and the camera leaves it at
 `0x00`. Tested: changing the lens on the camera (Wide / Ultra Wide / Standard) and switching between
-modes does not change that byte, so the lens cannot be shown as part of the mode. On cameras that
-send `1D/06`, the parameter string may include it (e.g. `Wide 4K16:9/60`); that path is already
-parsed and takes precedence.
+modes does not change that byte, so the lens cannot be shown as part of the mode. The logs from those
+QS switches contained only `1D/02` frames — the Action 4 sent no `1D/06` at all, so there is no
+second source for the lens either. On cameras that send `1D/06`, the parameter string may include it
+(e.g. `Wide 4K16:9/60`); that path is already parsed and takes precedence.
 
 Do not add a "lens" setting based on offset 7 without new evidence from a camera that fills it in.
 

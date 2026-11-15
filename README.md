@@ -1,22 +1,23 @@
 # Kamerad
 
-Control your **GoPro** from your **Hammerhead Karoo**: start and stop recording, switch the camera on and off, and see its battery, all with big tiles on a data page.
+Control your **GoPro** or **DJI Osmo Action** from your **Hammerhead Karoo**: start and stop recording, switch the camera on and off, change its mode, and see its battery, all with big tiles on a data page.
 
 **Website: [tellioglu.at/kamerad](https://tellioglu.at/kamerad/)**
 
 <p align="center">
-  <img src="docs/images/tiles-ready.png" width="240" alt="The three Kamerad tiles on a Karoo data page">
+  <img src="docs/images/tiles-ready.png" width="240" alt="The Kamerad tiles on a Karoo data page">
 </p>
 
 ## What you get
 
-Three tiles for your data pages:
+Tiles for your data pages:
 
 | Tile | What it does |
 |---|---|
 | **Camera Record** | Tap to start recording. Tap twice to stop. Shows the recording time. |
 | **Camera Battery** | Shows the camera's battery level. |
 | **Camera On/Off** | Tap to switch the camera on. Tap twice to switch it off. |
+| **Camera Mode** | DJI only: shows the camera's current mode (e.g. `C2 · 4K60/RS+`). Tap to move to the next of the camera's own quick-switch modes. |
 
 There is also an action, **Camera start/stop recording**, for buttons that can start extension actions.
 
@@ -26,6 +27,7 @@ There is also an action, **Camera start/stop recording**, for buttons that can s
 
 - A Hammerhead Karoo (tested on a Karoo 3)
 - A GoPro HERO9 or newer (tested with a HERO11 Black). A HERO8 works too, but it cannot be switched *on* from the Karoo: use its own button.
+- Or a DJI Osmo Action (tested with an Action 4). A sleeping DJI camera cannot be switched *on* from the Karoo either: use its own button, Kamerad reconnects by itself.
 - Your phone with the Hammerhead Companion App to install the app once (or a computer with `adb`, see below)
 
 ## Install
@@ -63,7 +65,9 @@ Either way, Kamerad now appears under **Extensions** on the Karoo.
 ## Set up
 
 1. On the Karoo open **Extensions → Kamerad → Open** and allow Bluetooth.
-2. Put the GoPro in pairing mode: swipe down, then **Preferences → Wireless Connections → Connect Device → GoPro Quik App**.
+2. Put the camera in pairing mode:
+   - GoPro: swipe down, then **Preferences → Wireless Connections → Connect Device → GoPro Quik App**.
+   - DJI: swipe down, then **Settings → Wireless Connection → Bluetooth Remote Controller**.
 3. In Kamerad tap **Search for cameras**, then tap your camera in the list.
 4. Add the tiles: **Profiles →** your profile **→ Data pages →** a page **→ ADD FIELD → Kamerad**, and choose the tiles you want.
 
@@ -87,6 +91,7 @@ Either way, Kamerad now appears under **Extensions** on the Karoo.
 - **Red:** recording. Tap twice to stop. The first tap turns the tile orange ("STOP?"), the second tap within 4 seconds stops.
 - **Orange:** waiting for your second tap. Switching the camera off works the same way (and stops a running recording first).
 - **Grey:** the camera is off, or Kamerad is waiting for it. Tap **REC** or the switch to wake it up. This takes a few seconds: first "Waiting…", then "Starting…".
+- **Camera Mode (DJI):** shows the current mode and its settings, e.g. `C2 · 4K60/RS+` (custom mode 2, 4K, 60 fps, RS+). Tap to switch to the next mode in the camera's own quick-switch list, including your custom modes C1–C5.
 
 ## Good to know
 
@@ -96,6 +101,8 @@ Either way, Kamerad now appears under **Extensions** on the Karoo.
 - To change or remove a Kamerad tile, use **Profiles → Data pages** on the Karoo. During a ride, tapping a Kamerad tile records or switches the camera, so the Karoo's own editing doesn't open there.
 - Tiles in half-width fields show less text (no battery level).
 - After you switch the camera off with Kamerad, it stays off until you switch it on again with Kamerad (or start a recording from the tile).
+- A DJI camera can be switched *off* from Kamerad (it keeps its Bluetooth link while asleep), but not *on*: Android apps cannot send DJI's wake packet. Switch it on with its own button; Kamerad reconnects automatically.
+- DJI custom mode names ("Wide", "Zwolnione tempo") are not visible to the app on an Action 4, because the camera does not publish them. The Camera Mode tile shows `C1`–`C5` with the settings instead.
 
 ## For developers
 
