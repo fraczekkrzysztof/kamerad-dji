@@ -139,6 +139,9 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
      */
     open fun ticks(state: CameraState): Boolean = false
 
+    /** Briefly highlight the tile after a quick-switch series (the mode tile does). */
+    open val flashesOnQs: Boolean get() = false
+
     /** Sample content shown while the Karoo page is edited: tiles don't connect to the camera there. */
     abstract fun previewModel(compact: Boolean): TileModel
 
@@ -181,15 +184,25 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
                 }
             }
         val job = CoroutineScope(Dispatchers.IO).launch {
-            combine(GoProController.state, TapConfirmation.pending, GoProController.probablyEmpty, ticker, GoProController.qsActive) { state, pending, _, _, qsActive ->
-                (if (config.preview) previewModel(compact) else model(state, pending, compact)) to qsActive
+            val qsVisual = combine(GoProController.qsActive, GoProController.qsFlash) { active, flash -> active to flash }
+            combine(GoProController.state, TapConfirmation.pending, GoProController.probablyEmpty, ticker, qsVisual) { state, pending, _, _, visual ->
+                Triple(
+                    if (config.preview) previewModel(compact) else model(state, pending, compact),
+                    visual.first,
+                    visual.second,
+                )
             }
                 .distinctUntilChanged()
                 .conflate()
-                .collect { (model, qsActive) ->
+                .collect { (model, qsActive, qsFlash) ->
                     // Keep the view (and its click target) stable while a quick-switch series runs
                     if (qsActive) return@collect
-                    val result = glance.compose(context, DpSize.Unspecified) { ButtonTile(model, titleSize, titleWidthEm, logoSize, onClick) }
+                    val shown = if (flashesOnQs && qsFlash && model.background == TileModel.READY_BLUE) {
+                        model.copy(background = TileModel.CONFIRM)
+                    } else {
+                        model
+                    }
+                    val result = glance.compose(context, DpSize.Unspecified) { ButtonTile(shown, titleSize, titleWidthEm, logoSize, onClick) }
                     emitter.updateView(result.remoteViews)
                     // The host drops view updates arriving less than ~1 s apart
                     delay(1000)

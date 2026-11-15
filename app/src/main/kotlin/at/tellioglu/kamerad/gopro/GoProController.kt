@@ -218,7 +218,13 @@ object GoProController {
     val notices: SharedFlow<Notice> = _notices.asSharedFlow()
 
     /** A short [title] carries the message; [detail] is an optional short second line. */
-    data class Notice(val title: String, val detail: String? = null, val isError: Boolean)
+    data class Notice(
+        val title: String,
+        val detail: String? = null,
+        val isError: Boolean,
+        /** Overrides the usual 3 s / 8 s display time, e.g. for the brief mode change alert. */
+        val durationMs: Long? = null,
+    )
 
     /** Switched off from Kamerad: don't connect until switched on again. */
     private val switchedOff = MutableStateFlow(false)
@@ -251,6 +257,14 @@ object GoProController {
     /** A quick-switch series is running: tiles must not swap their view under the user's finger. */
     private val _qsActive = MutableStateFlow(false)
     val qsActive: StateFlow<Boolean> = _qsActive.asStateFlow()
+
+    /** Briefly highlights the mode tile after a quick-switch series. */
+    private val _qsFlash = MutableStateFlow(false)
+    val qsFlash: StateFlow<Boolean> = _qsFlash.asStateFlow()
+
+    /** When the user last asked for a quick switch; used to show the resulting mode. */
+    @Volatile
+    private var lastQsAt = 0L
 
     /** Wakes the connection loop from its backoff wait: the user asked for the camera again. */
     private val retryNow = Channel<Unit>(Channel.CONFLATED)
@@ -423,6 +437,7 @@ object GoProController {
         }
         if (_state.value !is CameraState.Connected) return
         // Queued: a quick series of taps on the field must not lose presses while one is in flight
+        lastQsAt = SystemClock.elapsedRealtime()
         qsPending.incrementAndGet()
         _qsActive.value = true
         if (!qsRequests.trySend(Unit).isSuccess) {
@@ -460,7 +475,16 @@ object GoProController {
                 if (qsPending.get() <= 0) {
                     // Let the last mode report arrive before the tiles redraw
                     delay(300)
-                    if (qsPending.get() <= 0) _qsActive.value = false
+                    if (qsPending.get() <= 0) {
+                        // Start the flash before releasing the freeze, so the first redraw is the
+                        // highlighted state and the host's one-second update throttle keeps it visible.
+                        _qsFlash.value = true
+                        _qsActive.value = false
+                        scope.launch {
+                            delay(1_200)
+                            _qsFlash.value = false
+                        }
+                    }
                 }
             }
         }
@@ -952,6 +976,15 @@ object GoProController {
             lastDjiUserMode = status.userMode
             val custom = if (status.userMode in 1..5) ", custom mode ${status.userMode}" else ""
             event("DJI capture mode: ${DjiRSdk.Status.modeName(status.mode)}$custom")
+            if (qsActive.value || SystemClock.elapsedRealtime() - lastQsAt <= 2_000) {
+                val name = if (status.userMode in 1..5) {
+                    "C${status.userMode}"
+                } else {
+                    DjiRSdk.Status.modeName(status.mode)
+                }
+                val detail = DjiRSdk.Status.settingsText(status.mode, status.resolution, status.fps, status.eis)
+                _notices.tryEmit(Notice(name, detail, isError = false, durationMs = 1_200L))
+            }
         }
         val recording = status.recording
         if (recording != lastDjiRecording) {

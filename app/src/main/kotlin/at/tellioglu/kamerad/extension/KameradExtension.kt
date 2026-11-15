@@ -37,7 +37,7 @@ class KameradExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME) 
                         // The title is what's readable at a glance, so it carries the message
                         title = notice.title,
                         detail = notice.detail,
-                        autoDismissMs = if (notice.isError) 8_000 else 3_000,
+                        autoDismissMs = notice.durationMs ?: if (notice.isError) 8_000 else 3_000,
                         backgroundColor = if (notice.isError) R.color.alert_error_background else R.color.alert_background,
                         textColor = R.color.alert_text,
                     ),

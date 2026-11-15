@@ -14,6 +14,8 @@ class ModeDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {
     // Fits a typical mode name at full size; longer custom names shrink
     override val titleWidthEm = 8f
 
+    override val flashesOnQs = true
+
     override fun model(state: CameraState, pending: TapConfirmation.Pending?, compact: Boolean): TileModel =
         // Only DJI cameras have a mode the R SDK can switch
         if (GoProController.pairedCamera.value?.brand != CameraBrand.DJI) {
