@@ -1,141 +1,59 @@
-# Wsparcie dla kamer DJI Osmo Action w projekcie Kamerad
+# DJI Osmo Action support in Kamerad
 
-Niniejszy dokument stanowi kompletne podsumowanie prac nad dodaniem obsługi kamer **DJI Osmo Action** (testowane na **DJI Osmo Action 4**) do rozszerzenia **Kamerad** na licznik **Hammerhead Karoo 3**. Jest to punkt startowy dla kolejnych sesji rozwojowych.
+Summary of the DJI support work in **Kamerad**, a Hammerhead Karoo 3 extension that controls action cameras from ride data fields. Tested on a **DJI Osmo Action 4**; GoPro support is unchanged.
 
----
+Protocol findings, verified behaviour and open questions are in [DJI_KNOWN_ISSUES.md](DJI_KNOWN_ISSUES.md).
 
-## 1. O projekcie i celach
+## Features
 
-* **Aplikacja źródłowa:** [Kamerad](https://github.com/tellioglu/kamerad) – minimalistyczne rozszerzenie dla Hammerhead Karoo umożliwiające sterowanie kamerami akcji z poziomu pól danych (kafelków na ekranie komputera rowerowego: *Record*, *Battery*, *On/Off*).
-* **Problem:** Kamerad powstał wyłącznie pod protokół **Open GoPro BLE** (kamery HERO 8–13). Społeczność rowerowa masowo korzysta z kamer DJI Osmo Action (ze względu na dłuższy czas pracy na baterii, magnetyczny montaż i brak przegrzewania), ale brakowało dla nich dedykowanego rozszerzenia.
-* **Cel:** Dodanie pełnej natywnej obsługi kamer DJI Osmo Action (Action 3, 4, 5 Pro) obok dotychczasowego wsparcia dla GoPro.
+| Feature | How |
+|---|---|
+| Pair and connect | Scan for the camera (`0xFFF0` service or an Action/Osmo/DJI name), no Android bonding — pairing happens in the GATT session |
+| Record start/stop and photo | Shutter key report (`00/11`, key `0x01`): photo in photo mode, record otherwise |
+| Sleep | Camera power mode `00/1A` with `0x03` |
+| Wake | Camera's own button only — an app cannot send DJI's wake packet (see known issues) |
+| Battery, mode, recording state | Status push `1D/02` |
+| Mode switch | QS key report (`00/11`, key `0x02`), which cycles the camera's own quick-switch modes (C1–C5) |
+| Mode settings | Composed from `1D/02`, e.g. `4K60/RS+`, shown with the mode |
+| Ride fields | Camera Record, Camera Battery, Camera On/Off, Camera Mode |
+| App controls | Record, power, mode, idle switch-off |
 
----
+## Protocol in one paragraph
 
-## 2. Konfiguracja środowiska deweloperskiego
+DJI cameras do **not** take commands over DUML (`0x55`). Control uses the **DJI R SDK protocol** (`0xAA`), the same one the official Bluetooth remote uses: `AA | ver/len:2 | cmdType | enc | res:3 | seq:2 | crc16 | cmdSet | cmdId | payload | crc32`. CRC16 is reflected poly `0xA001` with init `0x3AA3`; CRC32 is reflected poly `0xEDB88320` with init `0x3AA3`, no final xor. Frames are written to `0xFFF5` (no response) and notifications arrive on `0xFFF4`. Reference: [dji-sdk/Osmo-GPS-Controller-Demo](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo).
 
-* **System & IDE:** macOS, IntelliJ IDEA (lub Android Studio).
-* **Java:** JDK 17.
-* **Android SDK:**
-  * Compile & Target SDK: **API 34** (Android 14.0 *UpsideDownCake*).
-  * Build-Tools & Platform-Tools (`adb`).
-* **Kluczowy plik konfiguracyjny (lokalny):** [local.properties](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/local.properties)
-  ```properties
-  sdk.dir=/Users/krzysztoffraczek/Library/Android/sdk
-  ```
-* **Hammerhead Karoo 3:**
-  1. Włączony tryb deweloperski (*Settings → About → 7x tapnięcie w Build number*).
-  2. Włączone debugowanie USB (*Settings → Developer options → USB debugging*).
-  3. Autoryzacja klucza RSA komputera na ekranie Karoo (*Always allow from this computer*).
-* **Polecenia budowania i wdrażania:**
-  ```bash
-  ./gradlew assembleDebug   # kompilacja pliku APK
-  ./gradlew installDebug    # kompilacja i automatyczna instalacja przez ADB na Karoo
-  ```
+## Code map
 
----
+- `app/src/main/kotlin/at/tellioglu/kamerad/dji/DjiRSdk.kt` — frame builder/parser, CRCs, command ids, status (`1D/02`) and mode info (`1D/06`) parsing
+- `app/src/main/kotlin/at/tellioglu/kamerad/dji/RSdkLink.kt` — request/response matching by sequence number, handshake, incoming camera frames
+- `app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProBle.kt` — GATT client, MTU, notifications, camera scan (GoPro and DJI)
+- `app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProController.kt` — camera session: connect, status, shutter, sleep, mode switch, connection loop, state
+- `app/src/main/kotlin/at/tellioglu/kamerad/extension/ModeDataType.kt` — "Camera Mode" ride field
+- `app/src/test/kotlin/at/tellioglu/kamerad/dji/DjiRSdkTest.kt` — CRC and official-frame tests
 
-## 3. Stan repozytorium i Git
+## Build, install, debug
 
-* **Branch roboczy:** `dji-support` (odgałęziony od `main`).
-* **Dotychczasowe commity:**
-  1. `a39f1f4`: `feat: add DJI camera discovery to BLE scanner` – zdjęcie sztywnego filtra GoPro ze skanera BLE, wykrywanie serwisu `0xFFF0` i nazw *Action/Osmo/DJI*.
-  2. `e1050a6`: `feat: implement DJI pairing bypass and initial GATT handshake` – ominięcie systemowego bondingu Androida dla DJI, obsługa sesji GATT i wysłanie handshake'u `[0x01, 0x00]` na `0xFFF4`.
-
----
-
-## 4. Problemy napotkane, błędy i ich rozwiązania
-
-### Problem 1: Brak lokalizacji Android SDK przy pierwszym budowaniu
-* **Objaw:** Błąd `SDK location not found. Define a valid SDK location with an ANDROID_HOME environment variable or by setting the sdk.dir path...`.
-* **Rozwiązanie:** Utworzenie pliku `local.properties` ze ścieżką `sdk.dir=/Users/krzysztoffraczek/Library/Android/sdk`.
-
-### Problem 2: Skaner BLE ignorował kamery DJI
-* **Objaw:** Po kliknięciu *Search for cameras* lista była pusta mimo włączonego trybu parowania na Action 4.
-* **Co było źle:** Oryginalny kod w [GoProBle.kt](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProBle.kt) miał sprzętowy filtr `ScanFilter.Builder().setServiceUuid(GoProUuids.ADVERTISED_SERVICE).build()`, który odrzucał wszystko poza UUID GoPro (`0xFEA6`).
-* **Poprawka:** Uruchomienie skanera bez restrykcyjnego filtra sprzętowego i filtrowanie po stronie Kotlina w `onScanResult`:
-  - urządzenia rozgłaszające UUID serwisu `0xFFF0`,
-  - urządzenia z nazwą zawierającą *Action*, *Osmo* lub *DJI*.
-
-### Problem 3: Błąd "Pairing with DJI... -> Pairing failed" (Kluczowa lekcja!)
-* **Objaw:** Karoo znalazło kamerę Action 4, ale kliknięcie kończyło się komunikatem błędu.
-* **Co zrobiono źle:** W [MainScreen.kt](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/app/src/main/kotlin/at/tellioglu/kamerad/screens/MainScreen.kt) wywoływana była funkcja `bondWithCamera()`, która inicjowała systemowy bonding Androida (`device.createBond()`).
-* **Dlaczego to nie działało z DJI:** GoPro wymaga systemowego parowania Androida z kodem PIN. **DJI Osmo Action odrzuca systemowy bonding OS (`createBond()`)** – zgłasza `BOND_NONE`, co powodowało wyjątek `IOException("Pairing failed")`.
-* **Jak działa parowanie w DJI:**
-  1. DJI paruje się w warstwie aplikacji (GATT), a nie w systemie Android.
-  2. Dla `CameraBrand.DJI` pomijamy `device.createBond()`.
-  3. Karoo łączy się bezpośrednio przez `device.connectGatt()`.
-  4. Włącza powiadomienia na charakterystyce `0xFFF4`.
-  5. Wysyła bajty inicjalizujące handshake: `[0x01, 0x00]` na charakterystykę `0xFFF4`.
-* **Wynik:** Kamera DJI Action 4 natychmiast zaakceptowała połączenie, a Karoo nawiązało stabilną sesję BLE!
-
----
-
-## 5. Dlaczego nie użyliśmy zewnętrznej biblioteki z GitHuba?
-
-* Istniejące otwartoźródłowe projekty inżynierii wstecznej DJI (`datagutt/node-osmo`, `yigitkonur/lib-osmo-ble`, `djictl`, `osmosis`) są napisane w **TypeScript/Node.js**, **Go** lub **Pythonie**.
-* W ekosystemie Androida/Javy/Kotlina **nie istnieje żadna gotowa biblioteka na Maven**.
-* Oficjalne **DJI Mobile SDK (MSDK)** to ogromny pakiet (setki megabajtów) pod drony, wymagający kluczy API, rejestracji online i nieobsługujący kamer Action przez lekki BLE.
-* **Podejście Kamerad:** Całość potrzebnej logiki sterowania to zaledwie ~60–80 linii czystego kodu w Kotlinie (tworzenie ramek DUML z CRC16, wysłanie komendy Record, parsowanie bajtów baterii). Implementujemy to natywnie, zachowując zerowy narzut pamięciowy na Karoo.
-
----
-
-## 6. Architektura protokołu DJI BLE (Ściąga techniczna)
-
-### UUID Serwisów i Charakterystyk
-* **GATT Service:** `0000fff0-0000-1000-8000-00805f9b34fb` (`0xFFF0`)
-* **Telemetria / Handshake (Notify / Write):** `0000fff4-0000-1000-8000-00805f9b34fb` (`0xFFF4`)
-  - Wysłanie `[0x01, 0x00]` inicjuje parowanie / handshake pilota.
-  - Na tę charakterystykę przychodzą asynchroniczne powiadomienia telemetryczne (stan nagrywania, bateria).
-* **Zapis Komend DUML (Write Without Response):** `0000fff5-0000-1000-8000-00805f9b34fb` (`0xFFF5`)
-  - **Ważne:** Zapis do charakterystyki `0xFFF3` jest ignorowany przez firmware kamery. Pakiety komend muszą być wysyłane na **`0xFFF5`** z typem `WRITE_TYPE_NO_RESPONSE`.
-
-### Struktura ramki DUML (Device Ubiquitous Mobile Link)
-```text
-[0x55] [len_lo] [ver<<2 | len_hi] [crc8] [target:2B LE] [id:2B BE] [type:3B] [payload:N] [crc16:2B LE]
+```bash
+./gradlew testDebugUnitTest assembleDebug   # tests and APK
+./gradlew installDebug                      # install on the Karoo over ADB
 ```
-* `0x55` – bajt magiczny.
-* Długość i wersja (nagłówek zabezpieczony CRC8).
-* Identyfikatory i typ komendy (`cmdSet`, `cmdId`).
-* Payload danych.
-* Suma kontrolna CRC16 (wielomian `0x1021` / standard CCITT-FALSE).
 
-### Komenda nagrywania (Record Shutter)
-* **Command Set (`CmdSet`):** `0x1D` (Camera / Recording Subsystem)
-* **Command ID (`CmdID`):** `0x03` (Record Control)
-* **Payload:**
-  * `0x00`: Start nagrywania (Record ON)
-  * `0x01`: Stop nagrywania (Record OFF)
+The extension writes an event log to the Karoo at
+`/sdcard/Android/data/at.tellioglu.kamerad/files/kamerad-events.txt`:
 
----
+```bash
+adb pull /sdcard/Android/data/at.tellioglu.kamerad/files/kamerad-events.txt
+```
 
-## 7. Zmodyfikowane i dodane pliki w projekcie
+It records the whole session (handshake, battery, mode, key presses, sleep) and is the first place to look when something does not work.
 
-1. [app/src/main/kotlin/at/tellioglu/kamerad/dji/DjiProtocol.kt](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/app/src/main/kotlin/at/tellioglu/kamerad/dji/DjiProtocol.kt) (NOWY)
-   * Zawiera definicje UUID (`DjiUuids`) oraz komendę parowania `PAIR_TRIGGER`.
-2. [app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProBle.kt](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProBle.kt)
-   * Dodano `CameraBrand` (`GOPRO`, `DJI`).
-   * Rozszerzono `scanForCameras()` o detekcję kamer DJI.
-   * Rozszerzono metodę `write()` o parametr `writeType` (`WRITE_TYPE_DEFAULT` / `WRITE_TYPE_NO_RESPONSE`).
-3. [app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProController.kt](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProController.kt)
-   * Rozszerzono `PairedCamera` o pole `brand: CameraBrand` i zapis do `SharedPreferences`.
-   * Dodano metody `connectDjiLoop()` i `runDjiSession()` realizujące nawiązanie połączenia GATT, subskrypcję `0xFFF4`, wysłanie `[0x01, 0x00]` i nasłuchiwanie notyfikacji.
-4. [app/src/main/kotlin/at/tellioglu/kamerad/screens/MainScreen.kt](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/app/src/main/kotlin/at/tellioglu/kamerad/screens/MainScreen.kt)
-   * Ominięto wywołanie `bondWithCamera()` dla kamer DJI.
-   * Zaktualizowano instrukcję parowania na ekranie o krok dla DJI (*Settings → Wireless Connection → Bluetooth Remote Controller*).
-   * Dodano etykietę marki przy znalezionych urządzeniach.
+## Limitations
 
----
+- **Waking a sleeping camera from the phone is impossible on Android.** The camera only accepts DJI's wake advertisement from a public BLE own address, which needs a privileged permission, and Android cannot force the advertising address to match the GATT connection. Sleep from the app works; wake is done with the camera's own button, after which the app reconnects automatically.
+- **Custom mode names** ("Wide", "Zwolnione tempo") are not available on Osmo Action 4: the camera does not send `1D/06`, which carries the name. The app shows `C1`–`C5` plus settings instead; cameras that send `1D/06` show their names.
+- Mode switching goes through the camera's quick-switch list, so the order is the one configured on the camera. While the camera's QS carousel is open, a switch only scrolls it.
 
-## 8. Zadania na kolejną sesję (Roadmap)
+## Next steps
 
-1. **Implementacja generatora ramek DUML i CRC16:**
-   * Napisanie w `DjiProtocol.kt` funkcji pomocniczych liczących CRC8 i CRC16.
-   * Utworzenie funkcji `buildDumlPacket(cmdSet, cmdId, payload): ByteArray`.
-2. **Implementacja akcji Start / Stop nagrywania:**
-   * Wysłanie ramki nagrywania na `DjiUuids.COMMAND_WRITE` (`0xFFF5`) po naciśnięciu kafelka *Record* lub przycisku na Karoo.
-3. **Parsowanie telemetrii z notyfikacji `0xFFF4`:**
-   * Odczyt stanu nagrywania (czy kamera aktualnie rejestruje wideo).
-   * Odczyt poziomu naładowania baterii (wartość `%`) i aktualizacja `CameraState.Connected(batteryPercent = ...)`.
-4. **Refaktoryzacja architektury (`CameraController`):**
-   * Wyodrębnienie wspólnego interfejsu kamery, aby kafelki Karoo ([ButtonTile.kt](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/app/src/main/kotlin/at/tellioglu/kamerad/extension/ButtonTile.kt), [TileTapReceiver.kt](file:///Users/krzysztoffraczek/IdeaProjects/kamerad/app/src/main/kotlin/at/tellioglu/kamerad/extension/TileTapReceiver.kt)) komunikowały się z kamerą niezależnie od tego, czy sparowano GoPro czy DJI.
+- Check mode names on Osmo Action 5 Pro / Osmo 360, which use the newer `1D/06` protocol.
+- Snapshot key (`00/11`, key `0x03`) is implemented in the protocol layer but not wired to the UI, as it needs waking the camera.
