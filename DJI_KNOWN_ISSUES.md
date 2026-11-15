@@ -1,70 +1,102 @@
 # DJI Osmo Action — findings and open issues
 
-Decisions, evidence and things not to retry. Wire-level details (frames, CRCs, offsets) are in
-[docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md); usage and limitations are in [DJI_SUPPORT.md](DJI_SUPPORT.md).
+Decisions, evidence and things not to retry. Wire-level details (frames, CRCs, offsets) and the full
+source list are in [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md); usage and limitations are in
+[DJI_SUPPORT.md](DJI_SUPPORT.md).
 
-Tested on an Osmo Action 4 with a Hammerhead Karoo 3. Everything below was verified on the camera.
+Tested on an Osmo Action 4 with a Hammerhead Karoo 3. Each finding is either quoted from DJI's
+official demo documentation/code (links below) or was observed on the camera, in which case the
+event log on the Karoo is the evidence
+(`/sdcard/Android/data/at.tellioglu.kamerad/files/kamerad-events.txt`).
+
+Sources used below:
+
+- Demo repo: [dji-sdk/Osmo-GPS-Controller-Demo](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo) —
+  [`docs/protocol.md`](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/blob/main/docs/protocol.md),
+  [`docs/protocol_data_segment.md`](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/blob/main/docs/protocol_data_segment.md),
+  [`docs/Q&A.md`](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/blob/main/docs/Q%26A.md),
+  [`ble/ble.c`](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/blob/main/ble/ble.c),
+  [`logic/command_logic.c`](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/blob/main/logic/command_logic.c)
+- Wake-up reports: [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24)
+- Android: [`AdvertisingSetParameters` (AOSP)](https://android.googlesource.com/platform/packages/modules/Bluetooth/+/refs/heads/main/framework/java/android/bluetooth/le/AdvertisingSetParameters.java),
+  [`BLUETOOTH_PRIVILEGED`](https://developer.android.com/reference/android/Manifest.permission#BLUETOOTH_PRIVILEGED)
+- The rest of the demo sources are listed in [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md#sources).
 
 ## Do not retry (already investigated, proven not to work)
 
-1. **Wake advertising.** Do not add `BLUETOOTH_ADVERTISE` back or build the wake packet again. The
-   camera accepts the wake advertisement only from a public BLE own address, which needs the
-   privileged `BLUETOOTH_PRIVILEGED` permission; an app cannot force the advertising address to
-   match the GATT address either, and Android's minimum interval is 100 ms against the remote's
-   20 ms. Reported and reproduced by several developers in
-   [Osmo-GPS-Controller-Demo#24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24).
-   Both MAC byte orders and 25 s of advertising were tried on the camera. Sleep from the app works;
-   wake is done with the camera's own button.
+1. **Wake advertising.** Do not add `BLUETOOTH_ADVERTISE` back or rebuild the wake packet. The camera
+   accepts the wake advertisement only from a public BLE own address, which needs the privileged
+   `BLUETOOTH_PRIVILEGED` permission; an app cannot force the advertising address to match the GATT
+   address either, and Android's minimum interval is 100 ms against the remote's 20 ms
+   (`INTERVAL_MIN = 160` in AOSP `AdvertisingSetParameters`; DJI sends at 0x20 = 20 ms in `ble.c`).
+   Reproduced by several developers in [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24).
+   On our camera both MAC byte orders and 25 s of advertising were tried, with and without the link,
+   and with four parallel advertising sets — no wake. Sleep from the app works; wake is done with
+   the camera's own button, after which the app reconnects by itself.
 2. **DUML (`0x55`) for control.** DUML is only for pairing/Wi-Fi. Record, photo, mode, sleep and
-   status use the R SDK (`0xAA`). Do not re-add CRC16 `0x1021` or a `[0x01, 0x00]` handshake — the
-   working handshake is `00/19` with `verify_mode = 2`.
-3. **Sending anything to a sleeping camera.** DJI requires silence after the sleep acknowledgement.
-   The link stays up and the camera answers nothing; a command with no answer means it is asleep.
-4. **Switching custom modes with `1D/04`.** That command only accepts standard `camera_mode` values.
-   Custom modes need the QS key report (`00/11`, key `0x02`).
-5. **Firing QS presses in a tight loop.** The camera animates its mode carousel and ignores presses
-   made during it, and it only reports the new mode in the next status push (2 Hz). Presses are
-   queued and paced by the reported mode change for that reason.
-6. **Expecting custom mode names on Action 4.** It never sends `1D/06`, which carries the name and
-   settings; only newer cameras do. Showing `C1`–`C5` plus settings is the correct result there.
-7. **Treating "Connected" while the camera sleeps as a stale-state bug.** DJI keeps the BLE link
-   during sleep by design. Liveness is judged by command answers, not by the link.
+   status use the R SDK (`0xAA`) — `protocol.md` and `Q&A.md` §1: "only frames starting with `0xAA`
+   need to be processed". Do not re-add CRC16 `0x1021` or a `[0x01, 0x00]` handshake; the working
+   handshake is `00/19` with `verify_mode = 2` (`protocol_data_segment.md` § Connection Request).
+3. **Sending anything to a sleeping camera.** `Q&A.md` §2: "Do not send any further data to the
+   camera once it has entered sleep mode" and "the Bluetooth connection will remain active". A
+   command with no answer therefore means the camera is asleep, not that the link is broken.
+4. **Switching custom modes with `1D/04`.** `protocol_data_segment.md` § Mode Switch: the `mode`
+   field is a `camera_mode` value only (the standard modes). Custom modes need the QS key report
+   (`00/11`, key `0x02`) — `Q&A.md` §10.
+5. **Firing QS presses in a tight loop.** `Q&A.md` §10 describes QS as cycling the camera's
+   quick-switch list; on our camera the carousel animates and presses made during it are ignored.
+   That was observed on hardware (log shows the mode only changing once the previous animation
+   finished), so presses are queued and paced by the reported mode change.
+6. **Expecting custom mode names on Action 4.** `protocol_data_segment.md` § New Camera Status Push
+   (`1D/06`) carries the name and parameters, and its note ties the new protocol to `camera_mode`
+   values above `0x34`. The Action 4 sent only `1D/02` frames across several QS mode switches (our
+   log), so `C1`–`C5` plus settings is the correct result there.
+7. **Treating "Connected" while the camera sleeps as a stale-state bug.** `Q&A.md` §2: the link
+   stays active during sleep by design. Liveness is judged by command answers, not by the link.
 
 ## Custom modes (C1–C5)
+
+Sources: `protocol_data_segment.md` § Camera Status Push (`user_mode`, offset 27), § Mode Switch,
+§ Key Reporting; `Q&A.md` §10.
 
 - The camera has its own quick-switch list, configured on the camera.
 - Status `1D/02` reports `user_mode` (offset 27): 0 = general, 1–5 = custom.
 - `1D/04` cannot select a custom mode (see above). The official way is the QS key report: the camera
   moves to the next mode of its own list, with the user's settings.
 - While the camera shows its QS carousel (pre-switch), a QS report only scrolls it. The status shows
-  it: `camera_mode_next_flag` (offset 29) differs from `camera_mode`. After the carousel closes, QS
-  switches normally.
+  it: `camera_mode_next_flag` (offset 29) differs from `camera_mode` (`protocol_data_segment.md`).
 - Settings are composed from `1D/02`: resolution, fps, stabilisation (e.g. `4K60/RS+`, `4K120/HB`).
 - If a camera sends `1D/06`, its name and parameters take precedence over the composed text.
 
 ## Lens / FOV: not available on Action 4
 
-`1D/02` has `fov_type` at offset 7, but the docs mark it "reserved" and the camera leaves it at
-`0x00`. Tested: changing the lens on the camera (Wide / Ultra Wide / Standard) and switching between
-modes does not change that byte, so the lens cannot be shown as part of the mode. The logs from those
-QS switches contained only `1D/02` frames — the Action 4 sent no `1D/06` at all, so there is no
-second source for the lens either. On cameras that send `1D/06`, the parameter string may include it
-(e.g. `Wide 4K16:9/60`); that path is already parsed and takes precedence.
+`protocol_data_segment.md` § Camera Status Push lists `fov_type` at offset 7 as "reserved". On our
+camera it stayed `0x00` while the lens was changed (Wide / Ultra Wide / Standard) and while modes
+were switched with QS; those QS logs contained only `1D/02` frames, i.e. no `1D/06` either, so
+there is no second source for the lens. It cannot be shown as part of the mode on this camera.
+
+On cameras that send `1D/06`, the parameter string may include it (`protocol_data_segment.md` gives
+`Wide 4K16:9/60` as an example); that path is already parsed and takes precedence.
 
 Do not add a "lens" setting based on offset 7 without new evidence from a camera that fills it in.
 
 ## Sleep and wake behaviour in Kamerad
 
+Sources: `Q&A.md` §2 (sleep/wake rules), `protocol_data_segment.md` § Camera Power Mode Settings;
+our event log for the observed link behaviour.
+
 - Switching off sends `00/1A`, keeps the link and sends nothing more; the app shows "switch it on
   with its button, then tap Reconnect".
-- Pressing the camera's own button ends the link and the app reconnects automatically.
+- Pressing the camera's own button ends the link (`status 19, ended by the camera`) and the app
+  reconnects automatically.
 - A command with no answer marks the camera asleep and tells the user what to do.
 
 ## Open
 
 Custom mode names on Action 5 Pro / Osmo 360 (newer `1D/06` protocol) untested. Snapshot key `0x03`
-wakes, captures and sleeps, but is useless without phone wake. `sessionReady` is unused for DJI
-loss detection; there is no `probablyEmpty` guess for DJI.
+(`Q&A.md` §6: wake, capture, auto-sleep) is implemented in the protocol layer but not wired to the
+UI, as it needs phone wake. `sessionReady` is unused for DJI loss detection; there is no
+`probablyEmpty` guess for DJI.
 
 ## Files
 

@@ -4,9 +4,13 @@ Summary of the DJI support work in **Kamerad**, a Hammerhead Karoo 3 extension t
 
 Documentation:
 
-- [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md) — wire-level reference: frames, CRCs, commands, status offsets
+- [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md) — wire-level reference: frames, CRCs, commands, status
+  offsets, with the full list of sources (DJI demo repo files, AOSP, issue reports)
 - [DJI_KNOWN_ISSUES.md](DJI_KNOWN_ISSUES.md) — verified findings, what not to retry, open questions
 - this file — features, code map, build and limitations
+
+Protocol facts below come from DJI's [Osmo-GPS-Controller-Demo](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo)
+and were verified on an Action 4; each statement is sourced in the two documents above.
 
 ## Features
 
@@ -54,7 +58,7 @@ It records the whole session (handshake, battery, mode, key presses, sleep) and 
 
 ## Limitations
 
-- **Waking a sleeping camera from the phone is impossible on Android.** The camera only accepts DJI's wake advertisement from a public BLE own address, which needs a privileged permission, and Android cannot force the advertising address to match the GATT connection. Sleep from the app works; wake is done with the camera's own button, after which the app reconnects automatically.
+- **Waking a sleeping camera from the phone is impossible on Android.** The camera only accepts DJI's wake advertisement from a public BLE own address, which needs the privileged `BLUETOOTH_PRIVILEGED` permission ([AOSP `AdvertisingSetParameters`](https://android.googlesource.com/platform/packages/modules/Bluetooth/+/refs/heads/main/framework/java/android/bluetooth/le/AdvertisingSetParameters.java)), and Android cannot force the advertising address to match the GATT connection. Sleep from the app works; wake is done with the camera's own button, after which the app reconnects automatically. Reports: [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24).
 - **Custom mode names** ("Wide", "Zwolnione tempo") are not available on Osmo Action 4: the camera does not send `1D/06`, which carries the name. The app shows `C1`–`C5` plus settings instead; cameras that send `1D/06` show their names.
 - Mode switching goes through the camera's quick-switch list, so the order is the one configured on the camera. While the camera's QS carousel is open, a switch only scrolls it.
 - **The lens/FOV** (Wide, Ultra Wide, …) cannot be shown: the status field meant for it (`1D/02` offset 7) is reserved and stays `0x00` on an Action 4, also when modes are switched with QS.
