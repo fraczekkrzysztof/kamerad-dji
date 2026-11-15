@@ -191,7 +191,9 @@ Sources: `getting_started_guide.md` §3, `connect_logic.c`, `Q&A.md` §2.
 5. Send `1D/05` (subscription, `push_mode = 3`). The camera pushes `1D/02` at 2 Hz (observed
    ~1.5 Hz) and `1D/06` on newer models. Kamerad only subscribes while a tile or the app is visible
    and the display is on; otherwise it sends `push_mode = 0`. Resubscribing with `3` makes the camera
-   push the current status at once. It never sends `1D/05` after `00/1A` sleep.
+   push the current status at once. It never sends `1D/05` after `00/1A` sleep. While the
+   subscription is on, 10 s without a `1D/02` means the camera powered itself off (the link stays
+   up): the UI is marked off without sending anything, and a later `1D/02` marks it on again.
 6. Commands go through `00/11`, `1D/03`, `1D/04`, `00/1A`. `request()` waits for the response by
    sequence number with a 3 s timeout.
 7. Sleep: `00/1A` with `0x03` → `ret_code = 0`; the camera keeps the link but stops answering

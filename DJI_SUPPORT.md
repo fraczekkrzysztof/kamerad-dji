@@ -64,8 +64,8 @@ Caveats:
   counts are the evidence.
 - Karoo 3 keeps data-field views alive when switching pages. The two-minute linger therefore starts
   when the ride ends or the field is removed, not on a page switch.
-- A camera that powers off on its own keeps the BLE link. The app shows "Connected" until a command
-  gets no answer; that is a known issue (see [DJI_KNOWN_ISSUES.md](DJI_KNOWN_ISSUES.md)).
+- A camera that powers off on its own keeps the BLE link. Kamerad notices 10 s without status pushes
+  and shows it as off (it sends nothing); switching the camera on again reconnects it.
 
 ## Protocol in one paragraph
 

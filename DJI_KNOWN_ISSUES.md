@@ -55,9 +55,8 @@ Sources used below:
    log), so `C1`–`C5` plus settings is the correct result there.
 7. **Treating "Connected" while the camera sleeps as a stale-state bug.** `Q&A.md` §2: the link
    stays active during sleep by design. Liveness is judged by command answers, not by the link.
-   This is different from a camera that powers off on its own and stops pushing status while the
-   link remains: the UI then stays Connected until a command, which is a separate liveness issue
-   (see [Open](#open)).
+   A camera that powers off on its own and stops pushing status while the link remains is different:
+   the app now watches for that silence (see [Battery and connection findings](#battery-and-connection-findings-karoo-3--action-4)).
 
 ## Custom modes (C1–C5)
 
@@ -106,9 +105,10 @@ Before/after numbers are in [DJI_SUPPORT.md](DJI_SUPPORT.md#battery-use). Findin
   Resubscribing with `3` resumes at once. Kamerad never sends `1D/05` after `00/1A` sleep.
 - Karoo 3 keeps data-field views alive across page switches. The two-minute linger starts at the end
   of the ride (or when the field is removed), not on a page switch.
-- A camera that switches itself off keeps the BLE link. The app shows "Connected" until a command
-  gets no answer. A watchdog on missing status frames would fix the display, but it changes
-  behaviour; not implemented.
+- A camera that switches itself off keeps the BLE link. The app noticed silence after 10 s and showed
+  it as off, then the camera ended the link (`status 19: ended by the camera`) and the app reconnected
+  at once when it was switched on again (our log). The watchdog sends nothing while the camera is off,
+  and a status frame that arrives later marks it as on again.
 
 ## Open
 
@@ -116,10 +116,6 @@ Custom mode names on Action 5 Pro / Osmo 360 (newer `1D/06` protocol) untested. 
 (`Q&A.md` §6: wake, capture, auto-sleep) is implemented in the protocol layer but not wired to the
 UI, as it needs phone wake. `sessionReady` is unused for DJI loss detection; there is no
 `probablyEmpty` guess for DJI.
-
-Stale "Connected" after the camera powers itself off: a status-silence watchdog (e.g. 10 s without a
-`1D/02` while connected and not switched off) would mark the camera off without sending it anything.
-It changes the UI behaviour, so it is a separate change.
 
 ## Files
 

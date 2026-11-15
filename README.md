@@ -104,7 +104,7 @@ Either way, Kamerad now appears under **Extensions** on the Karoo.
 - To change or remove a Kamerad tile, use **Profiles → Data pages** on the Karoo. During a ride, tapping a Kamerad tile records or switches the camera, so the Karoo's own editing doesn't open there.
 - Tiles in half-width fields show less text (no battery level).
 - After you switch the camera off with Kamerad, it stays off until you switch it on again with Kamerad (or start a recording from the tile).
-- A DJI camera can be switched *off* from Kamerad (it keeps its Bluetooth link while asleep), but not *on*: Android apps cannot send DJI's wake packet. Switch it on with its own button; Kamerad reconnects automatically.
+- A DJI camera can be switched *off* from Kamerad (it keeps its Bluetooth link while asleep), but not *on*: Android apps cannot send DJI's wake packet. Switch it on with its own button; Kamerad reconnects automatically. If the camera switches itself off, Kamerad notices within about 10 seconds and shows it as off.
 - DJI custom mode names ("Wide", "Zwolnione tempo") are not visible to the app on an Action 4, because the camera does not publish them. The Camera Mode tile shows `C1`–`C5` with the settings instead.
 
 ## For developers
