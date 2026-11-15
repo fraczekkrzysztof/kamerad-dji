@@ -92,7 +92,7 @@ Payload layouts: `protocol_data_segment.md` and `structs.h`. Behaviour notes: `c
 | `1D/02` | Camera status push | see the offset table below (camera → app) |
 | `1D/03` | Recording control | device_id:4 LE, record_ctrl:1 (0 start, 1 stop), reserved:4 |
 | `1D/04` | Mode switch | device_id:4 LE, mode:1 (a `camera_mode` value), reserved:4 |
-| `1D/05` | Status subscription | push_mode:1 (3 = periodic + on change), push_freq:1 (20 = 2 Hz), reserved:4 |
+| `1D/05` | Status subscription | push_mode:1 (0 off, 1 single, 2 periodic, 3 periodic + on change), push_freq:1 (fixed 20 = 2 Hz), reserved:4 |
 | `1D/06` | New camera status push | type `0x01`, len, name[21], type `0x02`, len, params[21] (camera → app) |
 
 Response frames have `cmdType[5] = 1` and reuse the request's sequence number; their payload starts
@@ -109,8 +109,11 @@ with `ret_code` (0 = success) (`protocol.md`, `protocol_data_segment.md`).
 `mode` is 0 (press/release: value 0 press, 1 release) or 1 (event: value 0 short, 1 long, 2 double …)
 (`protocol_data_segment.md`). The demo sends QS and snapshot as a short-press event
 (`command_logic.c`, `command_logic_key_report_qs`). Kamerad sends QS as press + release (80 ms apart)
-because the camera only switched modes that way, and paces the presses by the reported mode change
-(observed on the camera; see `DJI_KNOWN_ISSUES.md`).
+because the camera only switched modes that way. Taps are queued and paced inside the camera's
+carousel window: the carousel closes before the old 2 s settle, so a queued press follows after about
+1 s (the mode report is still awaited up to `MODE_SWITCH_SETTLE`). Keep the queue: a single press only
+opens the carousel and does not change the mode (observed on the camera; see
+`DJI_KNOWN_ISSUES.md`).
 
 ### Status push (`1D/02`) offsets
 
@@ -185,7 +188,10 @@ Sources: `getting_started_guide.md` §3, `connect_logic.c`, `Q&A.md` §2.
 3. Send `00/19` with `verify_mode = 0` and a random `verify_data`; the camera answers with `00/19`
    (`verify_mode = 2`) and a device id.
 4. Reply to the camera's request with `cmdType` 0 (`ACK_NO_RESPONSE`) and `ret_code = 0`.
-5. Send `1D/05` (subscription). The camera pushes `1D/02` at 2 Hz and `1D/06` on newer models.
+5. Send `1D/05` (subscription, `push_mode = 3`). The camera pushes `1D/02` at 2 Hz (observed
+   ~1.5 Hz) and `1D/06` on newer models. Kamerad only subscribes while a tile or the app is visible
+   and the display is on; otherwise it sends `push_mode = 0`. Resubscribing with `3` makes the camera
+   push the current status at once. It never sends `1D/05` after `00/1A` sleep.
 6. Commands go through `00/11`, `1D/03`, `1D/04`, `00/1A`. `request()` waits for the response by
    sequence number with a 3 s timeout.
 7. Sleep: `00/1A` with `0x03` → `ret_code = 0`; the camera keeps the link but stops answering

@@ -46,13 +46,18 @@ Sources used below:
 5. **Firing QS presses in a tight loop.** `Q&A.md` §10 describes QS as cycling the camera's
    quick-switch list; on our camera the carousel animates and presses made during it are ignored.
    That was observed on hardware (log shows the mode only changing once the previous animation
-   finished), so presses are queued and paced by the reported mode change.
+   finished), so presses are queued. The carousel also closes before the 2 s settle, so pacing by
+   the full settle reopens it at the first mode; queued presses are therefore sent within about 1 s.
+   Do not remove the queue or fire a tight loop.
 6. **Expecting custom mode names on Action 4.** `protocol_data_segment.md` § New Camera Status Push
    (`1D/06`) carries the name and parameters, and its note ties the new protocol to `camera_mode`
    values above `0x34`. The Action 4 sent only `1D/02` frames across several QS mode switches (our
    log), so `C1`–`C5` plus settings is the correct result there.
 7. **Treating "Connected" while the camera sleeps as a stale-state bug.** `Q&A.md` §2: the link
    stays active during sleep by design. Liveness is judged by command answers, not by the link.
+   This is different from a camera that powers off on its own and stops pushing status while the
+   link remains: the UI then stays Connected until a command, which is a separate liveness issue
+   (see [Open](#open)).
 
 ## Custom modes (C1–C5)
 
@@ -91,12 +96,30 @@ our event log for the observed link behaviour.
   reconnects automatically.
 - A command with no answer marks the camera asleep and tells the user what to do.
 
+## Battery and connection findings (Karoo 3 + Action 4)
+
+Before/after numbers are in [DJI_SUPPORT.md](DJI_SUPPORT.md#battery-use). Findings:
+
+- The camera pushes `1D/02` at about **1.5 Hz**, not the documented 2 Hz. `push_freq` is fixed;
+  only `push_mode` on/off can be used.
+- `push_mode = 0` works on Action 4: the camera answers with a current `1D/02` and stops pushing.
+  Resubscribing with `3` resumes at once. Kamerad never sends `1D/05` after `00/1A` sleep.
+- Karoo 3 keeps data-field views alive across page switches. The two-minute linger starts at the end
+  of the ride (or when the field is removed), not on a page switch.
+- A camera that switches itself off keeps the BLE link. The app shows "Connected" until a command
+  gets no answer. A watchdog on missing status frames would fix the display, but it changes
+  behaviour; not implemented.
+
 ## Open
 
 Custom mode names on Action 5 Pro / Osmo 360 (newer `1D/06` protocol) untested. Snapshot key `0x03`
 (`Q&A.md` §6: wake, capture, auto-sleep) is implemented in the protocol layer but not wired to the
 UI, as it needs phone wake. `sessionReady` is unused for DJI loss detection; there is no
 `probablyEmpty` guess for DJI.
+
+Stale "Connected" after the camera powers itself off: a status-silence watchdog (e.g. 10 s without a
+`1D/02` while connected and not switched off) would mark the camera off without sending it anything.
+It changes the UI behaviour, so it is a separate change.
 
 ## Files
 

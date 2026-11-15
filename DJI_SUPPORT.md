@@ -21,10 +21,51 @@ and were verified on an Action 4; each statement is sourced in the two documents
 | Sleep | Camera power mode `00/1A` with `0x03` |
 | Wake | Camera's own button only — an app cannot send DJI's wake packet (see known issues) |
 | Battery, mode, recording state | Status push `1D/02` |
-| Mode switch | QS key report (`00/11`, key `0x02`), which cycles the camera's own quick-switch modes (C1–C5) |
+| Mode switch | QS key report (`00/11`, key `0x02`), which cycles the camera's own quick-switch modes (C1–C5); presses are queued and paced inside the camera's carousel window |
 | Mode settings | Composed from `1D/02`, e.g. `4K60/RS+`, shown with the mode |
 | Ride fields | Camera Record, Camera Battery, Camera On/Off, Camera Mode |
 | App controls | Record, power, mode, idle switch-off |
+
+## Battery use
+
+Measured on a Karoo 3 with an Osmo Action 4, four tiles (Record, Battery, Power, Mode), display on,
+camera in Video mode, not recording. The operation counts come from the extension's event log.
+`batterystats` does not attribute BLE radio energy to the app, so the BLE operation counts are the
+comparison; the mAh figures only cover the app's CPU.
+
+| Scenario | Before | After |
+|---|---|---|
+| Connected, display on, 20 min | 1807 status frames, 0 writes, 0 reconnects, CPU 31.9 s, 0.094 mAh | 1816 status frames, 0 writes, 0 reconnects, CPU 11.5 s, 0.033 mAh |
+| Connected, display off, 5 min | 455 status frames | 0 (paused; 43 frames while the pause command was in flight) |
+| Camera off / link lost, 10 min | 25 connection attempts (150/h), CPU 12.9 s | 13 (78/h), CPU 0.9 s |
+| Camera asleep with link, 10 min | 1193 link polls, 0 BLE traffic, CPU 12.8 s | 0 polls, 0 BLE traffic, CPU 0.24 s |
+| Ride ended (2 min linger) | 128 status frames | 3 |
+
+What Kamerad does:
+
+- Pauses the status stream (`1D/05` with `push_mode = 0`) when no tile or app is visible, or when the
+  display is off. It resumes with `push_mode = 3`; the camera answers with the current status at
+  once. It never sends anything after `00/1A` sleep.
+- Backs off failed connection attempts: 5, 15, 30, then 60 s. While a tile is visible the wait is
+  capped at 30 s, so a camera switched on with its own button is picked up quickly. A tap, a tile
+  appearing, or the display coming on retries immediately.
+- Waits for the link to drop instead of polling it every 500 ms.
+- Lets go of a connected camera two minutes after the last consumer; 30 s when the camera cannot be
+  reached.
+- Ticks only the recording tile, and only while recording. Battery, power and mode tiles update on
+  camera state changes alone.
+- Leaves the status frequency alone: it is fixed at 2 Hz by the camera (observed ~1.5 Hz in
+  practice), so it can only be paused or resumed.
+
+Caveats:
+
+- Camera battery percentage is dominated by the camera's own display and processing. Pausing the
+  status stream did not produce a measurable percentage difference in 20 minutes; the BLE operation
+  counts are the evidence.
+- Karoo 3 keeps data-field views alive when switching pages. The two-minute linger therefore starts
+  when the ride ends or the field is removed, not on a page switch.
+- A camera that powers off on its own keeps the BLE link. The app shows "Connected" until a command
+  gets no answer; that is a known issue (see [DJI_KNOWN_ISSUES.md](DJI_KNOWN_ISSUES.md)).
 
 ## Protocol in one paragraph
 
@@ -62,6 +103,7 @@ It records the whole session (handshake, battery, mode, key presses, sleep) and 
 - **Custom mode names** ("Wide", "Zwolnione tempo") are not available on Osmo Action 4: the camera does not send `1D/06`, which carries the name. The app shows `C1`–`C5` plus settings instead; cameras that send `1D/06` show their names.
 - Mode switching goes through the camera's quick-switch list, so the order is the one configured on the camera. While the camera's QS carousel is open, a switch only scrolls it.
 - **The lens/FOV** (Wide, Ultra Wide, …) cannot be shown: the status field meant for it (`1D/02` offset 7) is reserved and stays `0x00` on an Action 4, also when modes are switched with QS.
+- **A camera that switches itself off keeps the Bluetooth link.** The app therefore shows "Connected" until a command gets no answer. A liveness watchdog on missing status frames would fix the display, but it changes behaviour and is not part of the battery optimisation.
 
 ## Next steps
 
