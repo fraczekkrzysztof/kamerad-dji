@@ -49,6 +49,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -245,6 +246,11 @@ object GoProController {
     private val commandMutex = Mutex()
     private val actionRunning = AtomicBoolean(false)
     private val qsRequests = Channel<Unit>(Channel.UNLIMITED)
+    private val qsPending = AtomicInteger(0)
+
+    /** A quick-switch series is running: tiles must not swap their view under the user's finger. */
+    private val _qsActive = MutableStateFlow(false)
+    val qsActive: StateFlow<Boolean> = _qsActive.asStateFlow()
 
     /** Wakes the connection loop from its backoff wait: the user asked for the camera again. */
     private val retryNow = Channel<Unit>(Channel.CONFLATED)
@@ -417,7 +423,12 @@ object GoProController {
         }
         if (_state.value !is CameraState.Connected) return
         // Queued: a quick series of taps on the field must not lose presses while one is in flight
-        qsRequests.trySend(Unit)
+        qsPending.incrementAndGet()
+        _qsActive.value = true
+        if (!qsRequests.trySend(Unit).isSuccess) {
+            qsPending.decrementAndGet()
+            if (qsPending.get() <= 0) _qsActive.value = false
+        }
     }
 
     /**
@@ -427,8 +438,9 @@ object GoProController {
      */
     private suspend fun sendQuickSwitchPresses() {
         for (ignored in qsRequests) {
-            if (!isDji() || _state.value !is CameraState.Connected) continue
+            qsPending.decrementAndGet()
             try {
+                if (!isDji() || _state.value !is CameraState.Connected) continue
                 val before = _state.value as? CameraState.Connected
                 sendDjiKey(DjiRSdk.Key.QUICK_SWITCH, "DJI quick switch", pressRelease = true)
                 // Catch the reported mode change when it comes early, but don't sit out the full
@@ -444,6 +456,12 @@ object GoProController {
                 throw e
             } catch (e: Exception) {
                 event("DJI quick switch failed: ${e.message}")
+            } finally {
+                if (qsPending.get() <= 0) {
+                    // Let the last mode report arrive before the tiles redraw
+                    delay(300)
+                    if (qsPending.get() <= 0) _qsActive.value = false
+                }
             }
         }
     }

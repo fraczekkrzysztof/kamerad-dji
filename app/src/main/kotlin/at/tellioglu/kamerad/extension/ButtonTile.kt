@@ -181,12 +181,14 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
                 }
             }
         val job = CoroutineScope(Dispatchers.IO).launch {
-            combine(GoProController.state, TapConfirmation.pending, GoProController.probablyEmpty, ticker) { state, pending, _, _ ->
-                if (config.preview) previewModel(compact) else model(state, pending, compact)
+            combine(GoProController.state, TapConfirmation.pending, GoProController.probablyEmpty, ticker, GoProController.qsActive) { state, pending, _, _, qsActive ->
+                (if (config.preview) previewModel(compact) else model(state, pending, compact)) to qsActive
             }
                 .distinctUntilChanged()
                 .conflate()
-                .collect { model ->
+                .collect { (model, qsActive) ->
+                    // Keep the view (and its click target) stable while a quick-switch series runs
+                    if (qsActive) return@collect
                     val result = glance.compose(context, DpSize.Unspecified) { ButtonTile(model, titleSize, titleWidthEm, logoSize, onClick) }
                     emitter.updateView(result.remoteViews)
                     // The host drops view updates arriving less than ~1 s apart
