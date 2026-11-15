@@ -84,6 +84,7 @@ event. Both are accepted by the camera (`ret_code = 0`), but see the QS caveats 
 | 2 | 1 | `video_resolution` (16 = 4K 16:9, 10 = 1080P, 45 = 2.7K 16:9, 103 = 4K 4:3, photo: 4 = L, 3 = M) |
 | 3 | 1 | `fps_idx` (1 = 24, 3 = 30, 6 = 60, 7 = 120, 8 = 240; slow motion: multiplier = fps / 30) |
 | 4 | 1 | `eis_mode` (0 off, 1 RS, 2 HS, 3 RS+, 4 HB) |
+| 7 | 1 | `fov_type`, documented as reserved; stays `0x00` on Action 4 even when the lens changes |
 | 5 | 2 | `record_time` seconds |
 | 27 | 1 | `user_mode`: 0 general, 1–5 custom modes C1–C5 |
 | 28 | 1 | `power_mode`: 0 normal, 3 sleep |

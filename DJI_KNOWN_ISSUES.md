@@ -42,6 +42,16 @@ Tested on an Osmo Action 4 with a Hammerhead Karoo 3. Everything below was verif
 - Settings are composed from `1D/02`: resolution, fps, stabilisation (e.g. `4K60/RS+`, `4K120/HB`).
 - If a camera sends `1D/06`, its name and parameters take precedence over the composed text.
 
+## Lens / FOV: not available on Action 4
+
+`1D/02` has `fov_type` at offset 7, but the docs mark it "reserved" and the camera leaves it at
+`0x00`. Tested: changing the lens on the camera (Wide / Ultra Wide / Standard) and switching between
+modes does not change that byte, so the lens cannot be shown as part of the mode. On cameras that
+send `1D/06`, the parameter string may include it (e.g. `Wide 4K16:9/60`); that path is already
+parsed and takes precedence.
+
+Do not add a "lens" setting based on offset 7 without new evidence from a camera that fills it in.
+
 ## Sleep and wake behaviour in Kamerad
 
 - Switching off sends `00/1A`, keeps the link and sends nothing more; the app shows "switch it on
