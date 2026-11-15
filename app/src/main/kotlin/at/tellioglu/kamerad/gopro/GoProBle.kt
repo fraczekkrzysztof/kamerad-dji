@@ -204,6 +204,11 @@ class GoProBle(private val context: Context, address: String, private val autoCo
     @Volatile
     private var rssi = 0
 
+    /** MTU the camera and the Karoo agreed on (0 until negotiated). */
+    @Volatile
+    var mtu: Int = 0
+        private set
+
     private val _notifications = MutableSharedFlow<Pair<UUID, ByteArray>>(extraBufferCapacity = 64)
     val notifications: SharedFlow<Pair<UUID, ByteArray>> = _notifications.asSharedFlow()
 
@@ -227,6 +232,11 @@ class GoProBle(private val context: Context, address: String, private val autoCo
 
         override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
             this@GoProBle.rssi = rssi
+            pending?.complete(status to null)
+        }
+
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            this@GoProBle.mtu = mtu
             pending?.complete(status to null)
         }
 
@@ -308,6 +318,14 @@ class GoProBle(private val context: Context, address: String, private val autoCo
     suspend fun readRssi(): Int {
         op("Read signal strength") { it.readRemoteRssi() }
         return rssi
+    }
+
+    /**
+     * Asks for a larger MTU so telemetry frames fit in one notification. Best effort: a camera
+     * may keep the default (23 bytes) or answer with a lower value; [mtu] reports the outcome.
+     */
+    suspend fun requestMtu(mtu: Int = 517) {
+        op("Request MTU") { it.requestMtu(mtu) }
     }
 
     fun close() {

@@ -60,4 +60,5 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.bundles.compose.ui)
     implementation(libs.androidx.glance.appwidget)
+    testImplementation(libs.junit)
 }
