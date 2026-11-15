@@ -22,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -135,6 +136,9 @@ object GoProController {
     private val ADVERTISING_LISTEN = 10.seconds
     private val BACKGROUND_CONNECT_WINDOW = 30.seconds
 
+    /** How long the camera may take to report the mode it switched to (it animates its carousel). */
+    private val MODE_SWITCH_SETTLE = 2.seconds
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
@@ -218,6 +222,7 @@ object GoProController {
     private val commandResponses = MutableSharedFlow<TlvResponse>(extraBufferCapacity = 8)
     private val commandMutex = Mutex()
     private val actionRunning = AtomicBoolean(false)
+    private val qsRequests = Channel<Unit>(Channel.UNLIMITED)
 
     @Volatile
     private var currentBle: GoProBle? = null
@@ -248,6 +253,7 @@ object GoProController {
         bluetoothStateChanges(appContext).collect { state ->
             event("Karoo Bluetooth ${bluetoothStateName(state)}")
         }
+        scope.launch { sendQuickSwitchPresses() }
     }
 
     fun setIdleMinutes(minutes: Int) {
@@ -345,13 +351,39 @@ object GoProController {
      * Cycles the camera's own quick-switch modes. They are configured on the camera, so this also
      * goes through its custom modes, with the settings and names the user gave them.
      */
-    fun cycleCaptureMode(announce: Boolean = false) = runAction("Switching mode", wake = false) {
+    fun cycleCaptureMode(announce: Boolean = false) {
         if (!isDji()) {
-            if (announce) _notices.emit(Notice("Mode needs a DJI camera", null, isError = true))
-            return@runAction
+            if (announce) _notices.tryEmit(Notice("Mode needs a DJI camera", null, isError = true))
+            return
         }
-        if (sendDjiKey(DjiRSdk.Key.QUICK_SWITCH, "DJI quick switch", pressRelease = true) && announce) {
-            _notices.emit(Notice("Switching mode", isError = false))
+        if (_state.value !is CameraState.Connected) return
+        // Queued: a quick series of taps on the field must not lose presses while one is in flight
+        qsRequests.trySend(Unit)
+    }
+
+    /**
+     * Sends the quick-switch presses one after another. After each press it waits for the camera to
+     * report the new mode: the camera animates its mode carousel and ignores presses made during it,
+     * which is why fast taps used to get lost.
+     */
+    private suspend fun sendQuickSwitchPresses() {
+        for (ignored in qsRequests) {
+            if (!isDji() || _state.value !is CameraState.Connected) continue
+            try {
+                val before = _state.value as? CameraState.Connected
+                sendDjiKey(DjiRSdk.Key.QUICK_SWITCH, "DJI quick switch", pressRelease = true)
+                withTimeoutOrNull(MODE_SWITCH_SETTLE) {
+                    state.first { current ->
+                        current is CameraState.Connected &&
+                            (current.captureMode != before?.captureMode || current.userMode != before?.userMode)
+                    }
+                }
+                delay(100)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                event("DJI quick switch failed: ${e.message}")
+            }
         }
     }
 
