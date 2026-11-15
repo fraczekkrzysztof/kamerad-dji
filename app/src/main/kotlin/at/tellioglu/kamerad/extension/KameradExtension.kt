@@ -19,7 +19,7 @@ class KameradExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME) 
     private var serviceJob: Job? = null
 
     override val types by lazy {
-        listOf(RecordDataType(extension), BatteryDataType(extension), PowerDataType(extension))
+        listOf(RecordDataType(extension), BatteryDataType(extension), PowerDataType(extension), ModeDataType(extension))
     }
 
     override fun onCreate() {

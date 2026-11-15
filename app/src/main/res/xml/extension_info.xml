@@ -22,6 +22,12 @@
         graphical="true"
         icon="@drawable/ic_kamerad"
         typeId="power" />
+    <DataType
+        description="@string/mode_description"
+        displayName="@string/mode_name"
+        graphical="true"
+        icon="@drawable/ic_kamerad"
+        typeId="mode" />
     <BonusAction
         actionId="toggle-recording"
         displayName="@string/action_toggle_recording" />

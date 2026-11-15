@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import at.tellioglu.kamerad.BuildConfig
+import at.tellioglu.kamerad.dji.DjiRSdk
 import at.tellioglu.kamerad.gopro.CameraBrand
 import at.tellioglu.kamerad.gopro.CameraState
 import at.tellioglu.kamerad.gopro.EventLog
@@ -189,6 +190,17 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
                         else -> "Switch camera on"
                     },
                 )
+            }
+            if (camera.brand == CameraBrand.DJI) {
+                OutlinedButton(
+                    onClick = { GoProController.cycleCaptureMode(announce = true) },
+                    // The camera refuses a mode change while recording
+                    enabled = connected != null && !connected.recording,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val mode = connected?.captureMode?.let { DjiRSdk.Status.modeName(it) } ?: "—"
+                    Text("Mode: $mode · tap to switch")
+                }
             }
             // Keep the rarely used camera management away from the everyday buttons
             Spacer(Modifier.height(24.dp))

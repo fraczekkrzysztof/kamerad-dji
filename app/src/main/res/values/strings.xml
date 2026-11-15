@@ -7,5 +7,7 @@
     <string name="battery_description">Battery level of the paired camera in percent.</string>
     <string name="power_name">Camera On/Off</string>
     <string name="power_description">Shows whether the camera is on. Tap to switch it on or off.</string>
+    <string name="mode_name">Camera Mode</string>
+    <string name="mode_description">Shows the capture mode. Tap to switch to the next mode (DJI).</string>
     <string name="action_toggle_recording">Camera start/stop recording</string>
 </resources>

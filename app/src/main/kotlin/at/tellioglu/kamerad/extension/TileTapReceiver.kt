@@ -26,6 +26,8 @@ class TileTapReceiver : BroadcastReceiver() {
                     TapConfirmation.clear()
                     GoProController.toggleRecording(announce = false)
                 }
+            ACTION_CYCLE_MODE ->
+                if (connected != null) GoProController.cycleCaptureMode(announce = true)
             ACTION_TOGGLE_POWER ->
                 // Switching off needs a second tap; switching on doesn't
                 if (connected != null) {
@@ -40,6 +42,7 @@ class TileTapReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_TOGGLE_RECORDING = "at.tellioglu.kamerad.TOGGLE_RECORDING"
         const val ACTION_TOGGLE_POWER = "at.tellioglu.kamerad.TOGGLE_POWER"
+        const val ACTION_CYCLE_MODE = "at.tellioglu.kamerad.CYCLE_MODE"
 
         fun tapAction(context: Context, action: String): Action =
             actionSendBroadcast(Intent(context, TileTapReceiver::class.java).setAction(action))

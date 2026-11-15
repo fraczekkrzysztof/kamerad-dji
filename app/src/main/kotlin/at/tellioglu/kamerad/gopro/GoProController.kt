@@ -79,6 +79,8 @@ sealed interface CameraState {
         val recordingSince: Long? = null,
         val batteryPercent: Int? = null,
         val busy: Boolean = false,
+        /** DJI capture mode (see [DjiRSdk.Status] mode constants), null when unknown. */
+        val captureMode: Int? = null,
     ) : CameraState
 }
 
@@ -117,6 +119,13 @@ object GoProController {
     private val KEEP_ALIVE_INTERVAL = 3.seconds
     private val READY_TIMEOUT = 20.seconds
     private val DIRECT_CONNECT_TIMEOUT = 8.seconds
+    /** Capture modes the mode button cycles through. */
+    private val DJI_MODES = intArrayOf(
+        DjiRSdk.Status.MODE_VIDEO,
+        DjiRSdk.Status.MODE_PHOTO,
+        DjiRSdk.Status.MODE_SLOW_MOTION,
+    )
+
     private val RSSI_INTERVAL = 10.seconds
     private val PRESET_POLL_INTERVAL = 5.seconds
     private val ADVERTISING_LISTEN = 10.seconds
@@ -324,6 +333,28 @@ object GoProController {
             val start = !connected.recording
             setRecording(start)
             if (announce) _notices.emit(Notice(if (start) "Recording started" else "Recording stopped", isError = false))
+        }
+    }
+
+    /** Cycles a DJI camera through the capture modes (video, photo, slow-mo). Returns immediately. */
+    fun cycleCaptureMode(announce: Boolean = false) = runAction("Switching mode", wake = false) { connected ->
+        if (!isDji()) {
+            if (announce) _notices.emit(Notice("Mode needs a DJI camera", null, isError = true))
+            return@runAction
+        }
+        val current = connected.captureMode
+        val index = current?.let { DJI_MODES.indexOf(it) } ?: -1
+        val next = DJI_MODES[(index + 1) % DJI_MODES.size]
+        event("DJI mode: ${current?.let { DjiRSdk.Status.modeName(it) } ?: "unknown"} -> ${DjiRSdk.Status.modeName(next)}")
+        val switched = setDjiCaptureMode(next)
+        if (announce) {
+            _notices.emit(
+                if (switched) {
+                    Notice("Mode: ${DjiRSdk.Status.modeName(next)}", isError = false)
+                } else {
+                    Notice("Mode change failed", "Is the camera recording?", isError = true)
+                },
+            )
         }
     }
 
@@ -683,7 +714,7 @@ object GoProController {
         if (!connected) event("DJI RSDK not connected within 30 s")
 
         if (_state.value !is CameraState.Connected) {
-            _state.value = CameraState.Connected(recording = false, batteryPercent = lastBattery)
+            _state.value = CameraState.Connected(recording = false, batteryPercent = lastBattery, captureMode = lastDjiMode)
         }
         sessionReady = true
         event("DJI Action ready after ${elapsed()}")
@@ -773,6 +804,7 @@ object GoProController {
                 recording = recording,
                 busy = busy,
                 batteryPercent = if (status.battery in 0..100) status.battery else current.batteryPercent,
+                captureMode = status.mode,
                 recordingSince = when {
                     !recording -> null
                     status.recordSeconds in 1..86400 -> SystemClock.elapsedRealtime() - status.recordSeconds * 1000L
@@ -822,16 +854,23 @@ object GoProController {
         )
     }
 
-    /** Direct switch to a shooting mode (not wired into the UI yet). */
-    @Suppress("unused")
-    private suspend fun setDjiCaptureMode(mode: Int) {
+    /** Direct switch to a shooting mode; false when the camera refused (e.g. while recording). */
+    private suspend fun setDjiCaptureMode(mode: Int): Boolean {
         val link = djiRsdk ?: throw IllegalStateException("DJI link not ready")
-        link.send(
+        if (!djiConnected) throw IllegalStateException("DJI not connected")
+        val answer = link.request(
             DjiRSdk.CmdSet.CAMERA,
             DjiRSdk.CmdId.MODE_SWITCH,
             DjiRSdk.modeSwitch(djiDeviceId, mode),
-            DjiRSdk.CmdType.WAIT_RESULT,
+            timeout = 3.seconds,
         )
+        if (answer == null) {
+            noteDjiAsleep()
+            return false
+        }
+        val ret = answer.payload.firstOrNull()?.toInt() ?: -1
+        if (ret != 0) event("DJI mode switch refused (ret $ret)")
+        return ret == 0
     }
 
     private var lastAdvertisingHeard: Boolean? = null
