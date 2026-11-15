@@ -1,28 +1,18 @@
 package at.tellioglu.kamerad.gopro
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.bluetooth.BluetoothGattCharacteristic
-import android.bluetooth.BluetoothManager
-import android.bluetooth.le.AdvertiseCallback
-import android.bluetooth.le.AdvertiseData
-import android.bluetooth.le.AdvertiseSettings
-import android.bluetooth.le.AdvertisingSet
-import android.bluetooth.le.AdvertisingSetCallback
-import android.bluetooth.le.AdvertisingSetParameters
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import at.tellioglu.kamerad.dji.DjiRSdk
 import at.tellioglu.kamerad.dji.DjiUuids
 import at.tellioglu.kamerad.dji.RSdkFrame
 import at.tellioglu.kamerad.dji.RSdkLink
-import at.tellioglu.kamerad.dji.toHexString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -327,7 +317,9 @@ object GoProController {
         if (isDji()) {
             // The shutter button is a toggle for the camera: photo in photo mode, record otherwise
             sendDjiShutter()
-            if (announce) _notices.emit(Notice(if (connected.recording) "Stopping recording" else "Shutter", isError = false))
+            if (announce && _state.value is CameraState.Connected) {
+                _notices.emit(Notice(if (connected.recording) "Stopping recording" else "Shutter", isError = false))
+            }
         } else {
             val start = !connected.recording
             setRecording(start)
@@ -398,7 +390,14 @@ object GoProController {
                     // Waking a switched-off camera takes a few seconds longer
                     withTimeout(30.seconds) { state.first { it is CameraState.Connected } } as CameraState.Connected
                 } catch (e: TimeoutCancellationException) {
-                    _notices.emit(Notice("Camera not found", "Is it switched on?", isError = true))
+                    _notices.emit(
+                        if (isDji()) {
+                            // An app cannot send DJI's wake packet, so a sleeping camera must be switched on by hand
+                            Notice("Camera not connected", "Switch it on with its button", isError = true)
+                        } else {
+                            Notice("Camera not found", "Is it switched on?", isError = true)
+                        },
+                    )
                     return@launch
                 }
                 action(connected)
@@ -483,12 +482,27 @@ object GoProController {
             }
             .onStart { emit(false) }
             .distinctUntilChanged()
-        combine(_pairedCamera, wanted, switchedOff) { camera, want, off -> Triple(camera, want, off) }.collectLatest { (camera, want, off) ->
+        combine(_pairedCamera, wanted) { camera, want -> camera to want }.collectLatest { (camera, want) ->
             when {
                 camera == null -> _state.value = CameraState.NotPaired
-                off -> _state.value = CameraState.Off(canWake = canWakeOverBle(_cameraModel.value))
                 !want -> _state.value = CameraState.Standby
-                else -> connectLoop(camera)
+                camera.brand == CameraBrand.DJI -> connectDjiLoop(camera)
+                else -> manageGoProConnection(camera)
+            }
+        }
+    }
+
+    /**
+     * GoPro: switched off from Kamerad means not connecting, as connecting would wake it up.
+     * (A DJI camera is handled inside [connectDjiLoop]: it keeps its Bluetooth link while asleep, so
+     * the session must survive switching it off.)
+     */
+    private suspend fun manageGoProConnection(camera: PairedCamera) {
+        combine(switchedOff, _cameraModel) { off, model -> off to model }.collectLatest { (off, model) ->
+            if (off) {
+                _state.value = CameraState.Off(canWake = canWakeOverBle(model))
+            } else {
+                connectLoop(camera)
             }
         }
     }
@@ -546,13 +560,21 @@ object GoProController {
         }
     }
 
+    /**
+     * Connects a DJI camera and keeps the session while the camera sleeps (its Bluetooth link stays up
+     * then). A sleeping DJI camera cannot be woken from an Android app: the wake advertisement would
+     * have to come from a public own address, which needs a privileged permission. Switching the
+     * camera on with its own button drops the link, and the loop reconnects.
+     */
     private suspend fun connectDjiLoop(camera: PairedCamera) {
-        // A sleeping camera only wakes on the DJI remote's advertising packet
-        wakeDjiCamera(camera.address)
-        delay(4.seconds)
         var attempt = 0
         sessionReady = false
         while (true) {
+            if (switchedOff.value) {
+                // Switched off from Kamerad: nothing to do until the user asks for the camera again
+                _state.value = CameraState.Off(canWake = false)
+                switchedOff.first { !it }
+            }
             if (!hasBluetoothPermission()) {
                 _state.value = CameraState.NoPermission
                 delay(5.seconds)
@@ -564,6 +586,11 @@ object GoProController {
             currentBle = ble
             try {
                 runDjiSession(ble, camera, linkTimeout = if (direct) DIRECT_CONNECT_TIMEOUT else BACKGROUND_CONNECT_WINDOW)
+                // A ready session that ended (the camera went away or slept): start over with a direct attempt
+                if (sessionReady) {
+                    sessionReady = false
+                    attempt = 0
+                }
             } catch (e: TimeoutCancellationException) {
                 // Setup got no answer in time (e.g. the camera was still booting): retry
                 event("DJI setup timed out (${e.message}), trying again")
@@ -575,6 +602,7 @@ object GoProController {
                 currentBle = null
                 ble.close()
             }
+            if (switchedOff.value) continue
             _state.value = CameraState.Searching
             delay(5.seconds)
         }
@@ -660,7 +688,34 @@ object GoProController {
         sessionReady = true
         event("DJI Action ready after ${elapsed()}")
 
-        ble.disconnected.await()
+        // Asleep (switched off from Kamerad): the Bluetooth link stays up, but the camera must not be
+        // sent anything. It can only be woken with its own button (an app cannot send the wake packet
+        // from a public address); switching it on drops the link, and the loop reconnects.
+        while (true) {
+            if (switchedOff.value) {
+                _state.value = CameraState.Off(canWake = false)
+                event("DJI asleep, keeping the link")
+                while (switchedOff.value) {
+                    val lost = withTimeoutOrNull(500) {
+                        ble.disconnected.await()
+                        true
+                    } ?: false
+                    if (lost) {
+                        // The camera was switched on with its button: it drops the link when it wakes
+                        event("DJI link gone while asleep (camera switched on?)")
+                        setSwitchedOff(false)
+                        break
+                    }
+                }
+                if (ble.disconnected.isCompleted) break
+            }
+            val lost = withTimeoutOrNull(500) {
+                ble.disconnected.await()
+                true
+            } ?: false
+            if (lost) break
+        }
+
         event("DJI disconnected (${describeDisconnect(ble.disconnectStatus)})")
         djiRsdk = null
         djiConnected = false
@@ -734,12 +789,25 @@ object GoProController {
         val link = djiRsdk ?: throw IllegalStateException("DJI link not ready")
         if (!djiConnected) throw IllegalStateException("DJI not connected")
         event(if (snapshot) "DJI snapshot press" else "DJI shutter press")
-        link.send(
+        val answer = link.request(
             DjiRSdk.CmdSet.GENERAL,
             DjiRSdk.CmdId.KEY_REPORT,
             DjiRSdk.keyReport(if (snapshot) DjiRSdk.Key.SNAPSHOT else DjiRSdk.Key.RECORD),
-            DjiRSdk.CmdType.WAIT_RESULT,
+            timeout = 3.seconds,
         )
+        if (answer == null) noteDjiAsleep()
+    }
+
+    /**
+     * A sleeping camera keeps the Bluetooth link but answers nothing, so a command that gets no reply
+     * means it fell asleep on its own. It can only be woken with its own button (Android cannot send
+     * DJI's wake packet), so say so instead of silently doing nothing.
+     */
+    private fun noteDjiAsleep() {
+        event("DJI camera does not answer (asleep)")
+        setSwitchedOff(true)
+        _state.value = CameraState.Off(canWake = false)
+        _notices.tryEmit(Notice("Camera is asleep", "Switch it on with its button", isError = true))
     }
 
     private suspend fun setDjiPower(off: Boolean) {
@@ -766,99 +834,6 @@ object GoProController {
         )
     }
 
-    /**
-     * Wakes a sleeping DJI camera: its BT remote advertises the camera's MAC (reversed) as the
-     * "WKP" manufacturer data for two seconds. Needs BLUETOOTH_ADVERTISE on Android 12+.
-     */
-    @SuppressLint("MissingPermission")
-    private fun wakeDjiCamera(address: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            ContextCompat.checkSelfPermission(appContext, Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED
-        ) {
-            event("DJI wake: no advertise permission")
-            return
-        }
-        val adapter = appContext.getSystemService(BluetoothManager::class.java)?.adapter ?: return
-        if (!adapter.isEnabled) return
-        val advertiser = adapter.bluetoothLeAdvertiser ?: run {
-            event("DJI wake: advertising not supported")
-            return
-        }
-        val mac = address.split(":").mapNotNull { it.toIntOrNull(16)?.toByte() }.toByteArray()
-        if (mac.size != 6) {
-            event("DJI wake: bad address $address")
-            return
-        }
-        // AD the camera listens for: FF 57 4B 50 <MAC in display order> (company 0x4B57, data starts with 'P')
-        val data = byteArrayOf(0x50) + mac
-        event("DJI wake adv data: ${data.toHexString()} (company 0x4B57)")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startWakeAdvertisingSet(advertiser, data)
-            return
-        }
-        val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-            .setConnectable(true)
-            .setTimeout(5000)
-            .build()
-        val advertiseData = AdvertiseData.Builder()
-            .addManufacturerData(0x4B57, data)
-            .setIncludeDeviceName(false)
-            .build()
-        advertiser.startAdvertising(settings, advertiseData, object : AdvertiseCallback() {
-            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-                event("DJI wake advertising started")
-            }
-
-            override fun onStartFailure(errorCode: Int) {
-                event("DJI wake advertising failed ($errorCode)")
-            }
-        })
-    }
-
-    /**
-     * Advertising set with the public address: the camera recognises the remote by the address it
-     * was paired with, and Android's plain advertiser may use a random one.
-     */
-    @RequiresApi(Build.VERSION_CODES.O)
-    private fun startWakeAdvertisingSet(advertiser: android.bluetooth.le.BluetoothLeAdvertiser, payload: ByteArray) {
-        try {
-            val parameters = AdvertisingSetParameters.Builder()
-                .setConnectable(true)
-                .setScannable(true)
-                .setLegacyMode(true)
-                .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
-                .setInterval(AdvertisingSetParameters.INTERVAL_MIN) // Android's fastest (100 ms)
-                .build()
-            val data = AdvertiseData.Builder()
-                .addManufacturerData(0x4B57, payload)
-                .setIncludeDeviceName(false)
-                .build()
-            lateinit var callback: AdvertisingSetCallback
-            callback = object : AdvertisingSetCallback() {
-                override fun onAdvertisingSetStarted(advertisingSet: AdvertisingSet?, txPower: Int, status: Int) {
-                    if (status != AdvertisingSetCallback.ADVERTISE_SUCCESS) {
-                        event("DJI wake advertising failed ($status)")
-                        return
-                    }
-                    event("DJI wake advertising started")
-                    scope.launch {
-                        delay(5.seconds)
-                        try {
-                            advertiser.stopAdvertisingSet(callback)
-                        } catch (_: Exception) {
-                            // already stopped
-                        }
-                    }
-                }
-            }
-            advertiser.startAdvertisingSet(parameters, data, null, null, null, callback)
-            event("DJI wake: advertising set requested")
-        } catch (e: Exception) {
-            event("DJI wake: advertising set failed: ${e.message}")
-        }
-    }
     private var lastAdvertisingHeard: Boolean? = null
 
     /**
