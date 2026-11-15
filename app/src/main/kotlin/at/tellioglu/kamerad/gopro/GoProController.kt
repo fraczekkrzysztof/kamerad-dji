@@ -150,6 +150,13 @@ object GoProController {
     /** How long the camera may take to report the mode it switched to (it animates its carousel). */
     private val MODE_SWITCH_SETTLE = 2.seconds
 
+    /**
+     * Queued quick-switch presses must reach the camera while its carousel is still open. The
+     * carousel closes before [MODE_SWITCH_SETTLE] has passed, so pace queued presses by this
+     * shorter window; [MODE_SWITCH_SETTLE] stays the upper bound.
+     */
+    private val QS_CAROUSEL_INTERVAL = 1.seconds
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
@@ -424,7 +431,9 @@ object GoProController {
             try {
                 val before = _state.value as? CameraState.Connected
                 sendDjiKey(DjiRSdk.Key.QUICK_SWITCH, "DJI quick switch", pressRelease = true)
-                withTimeoutOrNull(MODE_SWITCH_SETTLE) {
+                // Catch the reported mode change when it comes early, but don't sit out the full
+                // settle time: the next queued press has to keep the carousel open.
+                withTimeoutOrNull(minOf(MODE_SWITCH_SETTLE, QS_CAROUSEL_INTERVAL)) {
                     state.first { current ->
                         current is CameraState.Connected &&
                             (current.captureMode != before?.captureMode || current.userMode != before?.userMode)
