@@ -297,7 +297,7 @@ private fun HelpScreen(onClose: () -> Unit) {
         HelpItem(
             "Why does the camera mode not change on the first tap?",
             "The camera opens its quick-switch carousel on the first tap. Tap again while the carousel is visible to move to the next mode. " +
-                "Taps are queued, so a quick series cycles through the modes. The tile stays still during the series and shows the final mode.",
+                "Taps are queued, so a quick series cycles through the modes. A brief alert shows each new mode and the tile flashes when the series ends.",
         )
         HelpItem(
             "Why did the camera switch off?",
