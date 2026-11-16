@@ -6,7 +6,7 @@ import android.content.Intent
 import androidx.glance.action.Action
 import androidx.glance.appwidget.action.actionSendBroadcast
 import at.tellioglu.kamerad.camera.CameraState
-import at.tellioglu.kamerad.gopro.GoProController
+import at.tellioglu.kamerad.camera.CameraController
 
 /**
  * Receives taps on the tiles.
@@ -16,25 +16,25 @@ import at.tellioglu.kamerad.gopro.GoProController
  */
 class TileTapReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val connected = GoProController.state.value as? CameraState.Connected
+        val connected = CameraController.state.value as? CameraState.Connected
         when (intent.action) {
             ACTION_TOGGLE_RECORDING ->
                 // Stopping needs a second tap; starting doesn't
                 if (connected?.recording == true) {
-                    if (TapConfirmation.confirm(TapConfirmation.Kind.STOP_RECORDING)) GoProController.toggleRecording(announce = false)
+                    if (TapConfirmation.confirm(TapConfirmation.Kind.STOP_RECORDING)) CameraController.toggleRecording(announce = false)
                 } else {
                     TapConfirmation.clear()
-                    GoProController.toggleRecording(announce = false)
+                    CameraController.toggleRecording(announce = false)
                 }
             ACTION_CYCLE_MODE ->
-                if (connected != null) GoProController.cycleCaptureMode(announce = true)
+                if (connected != null) CameraController.cycleCaptureMode(announce = true)
             ACTION_TOGGLE_POWER ->
                 // Switching off needs a second tap; switching on doesn't
                 if (connected != null) {
-                    if (TapConfirmation.confirm(TapConfirmation.Kind.SWITCH_OFF)) GoProController.togglePower(announce = false)
+                    if (TapConfirmation.confirm(TapConfirmation.Kind.SWITCH_OFF)) CameraController.togglePower(announce = false)
                 } else {
                     TapConfirmation.clear()
-                    GoProController.togglePower(announce = false)
+                    CameraController.togglePower(announce = false)
                 }
         }
     }

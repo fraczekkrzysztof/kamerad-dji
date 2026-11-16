@@ -1,4 +1,4 @@
-package at.tellioglu.kamerad.gopro
+package at.tellioglu.kamerad.camera
 
 import android.Manifest
 import android.content.BroadcastReceiver
@@ -12,19 +12,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
-import at.tellioglu.kamerad.camera.CameraBrand
-import at.tellioglu.kamerad.camera.CameraNotAnsweringException
-import at.tellioglu.kamerad.camera.CameraSession
-import at.tellioglu.kamerad.camera.CameraSessionHost
-import at.tellioglu.kamerad.camera.CameraState
-import at.tellioglu.kamerad.camera.ConnectionBackoff
-import at.tellioglu.kamerad.camera.EventLog
-import at.tellioglu.kamerad.camera.GoProBle
-import at.tellioglu.kamerad.camera.PairedCamera
-import at.tellioglu.kamerad.camera.bluetoothStateChanges
-import at.tellioglu.kamerad.camera.bluetoothStateName
-import at.tellioglu.kamerad.camera.listenForCamera
 import at.tellioglu.kamerad.dji.DjiSession
+import at.tellioglu.kamerad.gopro.GoProSession
+import at.tellioglu.kamerad.gopro.canWakeOverBle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +58,7 @@ import kotlin.time.Duration.Companion.seconds
  * a visible data field, the open app, or a pending button press. After the last lease is
  * released the connection lingers for [LINGER] so page switches don't reconnect.
  */
-object GoProController {
+object CameraController {
     private const val TAG = "Kamerad"
     private const val PREFS = "gopro"
     private const val KEY_ADDRESS = "address"
@@ -211,9 +201,9 @@ object GoProController {
     private val sessionHost = object : CameraSessionHost {
         override val state: StateFlow<CameraState> get() = _state
 
-        override val watching: Flow<Boolean> get() = GoProController.watching
+        override val watching: Flow<Boolean> get() = CameraController.watching
 
-        override val switchedOff: StateFlow<Boolean> get() = GoProController.switchedOff
+        override val switchedOff: StateFlow<Boolean> get() = CameraController.switchedOff
 
         override fun setState(state: CameraState) {
             _state.value = state
@@ -223,7 +213,7 @@ object GoProController {
             _state.update(update)
         }
 
-        override fun event(message: String) = GoProController.event(message)
+        override fun event(message: String) = CameraController.event(message)
 
         override fun notice(title: String, detail: String?, isError: Boolean, durationMs: Long?) {
             _notices.tryEmit(Notice(title, detail, isError, durationMs))
@@ -234,7 +224,7 @@ object GoProController {
             lastBattery = percent
         }
 
-        override fun lastBattery(): Int? = GoProController.lastBattery
+        override fun lastBattery(): Int? = CameraController.lastBattery
 
         override fun rememberModel(model: String) {
             if (model == _cameraModel.value) return
@@ -245,7 +235,7 @@ object GoProController {
         override fun markReady() {
             sessionReady = true
             connectLogged = false
-            GoProController.setProbablyEmpty(null)
+            CameraController.setProbablyEmpty(null)
         }
 
         override fun lastPreset(): Int? =
@@ -264,7 +254,7 @@ object GoProController {
         }
 
         override fun cameraOff(title: String, detail: String, stopReconnecting: Boolean) {
-            if (stopReconnecting) GoProController.setSwitchedOff(true)
+            if (stopReconnecting) CameraController.setSwitchedOff(true)
             _state.value = CameraState.Off(canWake = false)
             _notices.tryEmit(Notice(title, detail, isError = true))
         }
@@ -274,7 +264,7 @@ object GoProController {
         }
 
         override fun clearSwitchedOff() {
-            GoProController.setSwitchedOff(false)
+            CameraController.setSwitchedOff(false)
         }
     }
 
@@ -671,7 +661,7 @@ object GoProController {
             }
             _state.value = CameraState.Searching
             val direct = attempt++ % 2 == 0
-            val ble = GoProBle(appContext, camera.address, autoConnect = !direct)
+            val ble = CameraBle(appContext, camera.address, autoConnect = !direct)
             // Only logged once per outage: the attempts repeat every few seconds and would fill the history
             if (!connectLogged) {
                 connectLogged = true
@@ -740,7 +730,7 @@ object GoProController {
             }
             _state.value = CameraState.Searching
             val direct = attempt++ % 2 == 0
-            val ble = GoProBle(appContext, camera.address, autoConnect = !direct)
+            val ble = CameraBle(appContext, camera.address, autoConnect = !direct)
             val session = djiSession
             currentSession = session
             try {

@@ -74,12 +74,17 @@ Full field tables and verified examples: [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCO
 
 ## Code map
 
+- `app/src/main/kotlin/at/tellioglu/kamerad/camera/CameraController.kt` — facade for the tiles and app: connection loop, leases, linger, state, notices, preferences
+- `app/src/main/kotlin/at/tellioglu/kamerad/camera/CameraSession.kt` — the session interface and the host a session reports status and actions to
+- `app/src/main/kotlin/at/tellioglu/kamerad/camera/CameraBle.kt` — GATT client, MTU, notifications, camera scan (GoPro and DJI)
+- `app/src/main/kotlin/at/tellioglu/kamerad/camera/CameraTypes.kt` — `CameraBrand`, `FoundCamera`, `PairedCamera`, `CameraState`
+- `app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProSession.kt` — GoPro session: handshake, status, keep-alive, RSSI, shutter, sleep
+- `app/src/main/kotlin/at/tellioglu/kamerad/dji/DjiSession.kt` — DJI session: R SDK handshake, status subscription, shutter, QS, sleep
 - `app/src/main/kotlin/at/tellioglu/kamerad/dji/DjiRSdk.kt` — frame builder/parser, CRCs, command ids, status (`1D/02`) and mode info (`1D/06`) parsing
 - `app/src/main/kotlin/at/tellioglu/kamerad/dji/RSdkLink.kt` — request/response matching by sequence number, handshake, incoming camera frames
-- `app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProBle.kt` — GATT client, MTU, notifications, camera scan (GoPro and DJI)
-- `app/src/main/kotlin/at/tellioglu/kamerad/gopro/GoProController.kt` — camera session: connect, status, shutter, sleep, mode switch, connection loop, state
 - `app/src/main/kotlin/at/tellioglu/kamerad/extension/ModeDataType.kt` — "Camera Mode" ride field
 - `app/src/test/kotlin/at/tellioglu/kamerad/dji/DjiRSdkTest.kt` — CRC and official-frame tests
+- `app/src/test/kotlin/at/tellioglu/kamerad/dji/DjiStatusMappingTest.kt` — status-to-UI-state mapping tests
 
 ## Build, install, debug
 

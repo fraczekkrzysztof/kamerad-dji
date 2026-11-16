@@ -5,7 +5,7 @@ import at.tellioglu.kamerad.camera.CameraNotAnsweringException
 import at.tellioglu.kamerad.camera.CameraSession
 import at.tellioglu.kamerad.camera.CameraSessionHost
 import at.tellioglu.kamerad.camera.CameraState
-import at.tellioglu.kamerad.camera.GoProBle
+import at.tellioglu.kamerad.camera.CameraBle
 import at.tellioglu.kamerad.camera.describeDisconnect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -29,14 +29,14 @@ class GoProSession(
     /** Returns whether Kamerad switched the camera on, and clears the flag. */
     private val consumeWokenByUs: () -> Boolean = { false },
 ) : CameraSession {
-    private lateinit var ble: GoProBle
+    private lateinit var ble: CameraBle
     private val commandResponses = MutableSharedFlow<TlvResponse>(extraBufferCapacity = 8)
     private val commandMutex = Mutex()
 
     private var lastLoggedBattery: Int? = null
     private var lastReportedRecording: Boolean? = null
 
-    override suspend fun run(ble: GoProBle, linkTimeout: Duration) = coroutineScope {
+    override suspend fun run(ble: CameraBle, linkTimeout: Duration) = coroutineScope {
         this@GoProSession.ble = ble
         val commandPackets = PacketAccumulator()
         val queryPackets = PacketAccumulator()

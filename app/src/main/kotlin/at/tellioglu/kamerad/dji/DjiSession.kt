@@ -5,7 +5,7 @@ import android.os.SystemClock
 import at.tellioglu.kamerad.camera.CameraSession
 import at.tellioglu.kamerad.camera.CameraSessionHost
 import at.tellioglu.kamerad.camera.CameraState
-import at.tellioglu.kamerad.camera.GoProBle
+import at.tellioglu.kamerad.camera.CameraBle
 import at.tellioglu.kamerad.camera.describeDisconnect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -45,7 +45,7 @@ class DjiSession(private val host: CameraSessionHost) : CameraSession {
     private var lastUserMode: Int? = null
     private var lastLoggedBattery: Int? = null
 
-    override suspend fun run(ble: GoProBle, linkTimeout: Duration) = coroutineScope {
+    override suspend fun run(ble: CameraBle, linkTimeout: Duration) = coroutineScope {
         host.event("Connecting to DJI Action (${ble.address})...")
         val started = SystemClock.elapsedRealtime()
         fun elapsed() = "${(SystemClock.elapsedRealtime() - started) / 1000.0} s"
@@ -269,33 +269,9 @@ class DjiSession(private val host: CameraSessionHost) : CameraSession {
             lastRecording = recording
             host.event("DJI reports: ${if (recording) "recording" else "not recording"}")
         }
-        val busy = status.status == DjiRSdk.Status.PRE_RECORDING
         host.updateState { current ->
             if (current !is CameraState.Connected) return@updateState current
-            current.copy(
-                recording = recording,
-                busy = busy,
-                batteryPercent = if (status.battery in 0..100) status.battery else current.batteryPercent,
-                captureMode = status.mode,
-                userMode = status.userMode,
-                captureSettings = DjiRSdk.Status.settingsText(status.mode, status.resolution, status.fps, status.eis),
-                // The old name/settings belong to the previous mode until a new 1D/06 arrives
-                captureModeName = if (status.mode == current.captureMode && status.userMode == current.userMode) {
-                    current.captureModeName
-                } else {
-                    null
-                },
-                captureModeParams = if (status.mode == current.captureMode && status.userMode == current.userMode) {
-                    current.captureModeParams
-                } else {
-                    null
-                },
-                recordingSince = when {
-                    !recording -> null
-                    status.recordSeconds in 1..86400 -> SystemClock.elapsedRealtime() - status.recordSeconds * 1000L
-                    else -> current.recordingSince ?: SystemClock.elapsedRealtime()
-                },
-            )
+            status.toCameraState(current)
         }
     }
 
@@ -381,4 +357,32 @@ class DjiSession(private val host: CameraSessionHost) : CameraSession {
          */
         private val STATUS_SILENCE_TIMEOUT = 10.seconds
     }
+}
+
+/**
+ * Applies a `1D/02` status push to the UI state. Pure, so the mapping can be tested without a camera.
+ * @param now [SystemClock.elapsedRealtime] at the moment the frame arrived
+ */
+internal fun DjiRSdk.Status.toCameraState(
+    current: CameraState.Connected,
+    now: Long = SystemClock.elapsedRealtime(),
+): CameraState.Connected {
+    val recording = this.recording
+    val sameMode = mode == current.captureMode && userMode == current.userMode
+    return current.copy(
+        recording = recording,
+        busy = status == DjiRSdk.Status.PRE_RECORDING,
+        batteryPercent = if (battery in 0..100) battery else current.batteryPercent,
+        captureMode = mode,
+        userMode = userMode,
+        captureSettings = DjiRSdk.Status.settingsText(mode, resolution, fps, eis),
+        // The old name/settings belong to the previous mode until a new 1D/06 arrives
+        captureModeName = if (sameMode) current.captureModeName else null,
+        captureModeParams = if (sameMode) current.captureModeParams else null,
+        recordingSince = when {
+            !recording -> null
+            recordSeconds in 1..86400 -> now - recordSeconds * 1000L
+            else -> current.recordingSince ?: now
+        },
+    )
 }

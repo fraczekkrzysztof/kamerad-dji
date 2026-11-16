@@ -32,7 +32,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import at.tellioglu.kamerad.R
 import at.tellioglu.kamerad.camera.CameraState
-import at.tellioglu.kamerad.gopro.GoProController
+import at.tellioglu.kamerad.camera.CameraController
 import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.internal.ViewEmitter
 import io.hammerhead.karooext.models.ShowCustomStreamState
@@ -80,7 +80,7 @@ data class TileModel(
             CameraState.NoPermission -> TileModel("No permission", "Open Kamerad app", UNAVAILABLE)
             // Connecting, or the camera is starting up
             CameraState.Standby, CameraState.Searching -> {
-                val empty = GoProController.probablyEmpty.value
+                val empty = CameraController.probablyEmpty.value
                 if (empty != null) {
                     // Gone while the battery was low: it has probably run out
                     TileModel(
@@ -161,14 +161,14 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
         )
         Log.d("Kamerad", "$typeId field $config -> ${titleSize}sp")
         // Keep the camera connected while the field is on screen (not in page-editing preview)
-        if (!config.preview) GoProController.acquire()
+        if (!config.preview) CameraController.acquire()
         // In the page editor a tap selects the field for editing: the tile must not take it
         val onClick = if (config.preview) null else clickAction(context)
         // Half-width fields (30 of 60 grid columns) or narrower
         val compact = config.gridSize.first <= 30
         val logoSize = if (compact) COMPACT_LOGO_SIZE_DP else LOGO_SIZE_DP
         // Only a tile that shows a clock needs a ticker; the others update on camera state changes.
-        val ticker = GoProController.state
+        val ticker = CameraController.state
             .map { ticks(it) }
             .distinctUntilChanged()
             .flatMapLatest { ticking ->
@@ -184,8 +184,8 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
                 }
             }
         val job = CoroutineScope(Dispatchers.IO).launch {
-            val qsVisual = combine(GoProController.qsActive, GoProController.qsFlash) { active, flash -> active to flash }
-            combine(GoProController.state, TapConfirmation.pending, GoProController.probablyEmpty, ticker, qsVisual) { state, pending, _, _, visual ->
+            val qsVisual = combine(CameraController.qsActive, CameraController.qsFlash) { active, flash -> active to flash }
+            combine(CameraController.state, TapConfirmation.pending, CameraController.probablyEmpty, ticker, qsVisual) { state, pending, _, _, visual ->
                 Triple(
                     if (config.preview) previewModel(compact) else model(state, pending, compact),
                     visual.first,
@@ -210,7 +210,7 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
         }
         emitter.setCancellable {
             job.cancel()
-            if (!config.preview) GoProController.release()
+            if (!config.preview) CameraController.release()
         }
     }
 }

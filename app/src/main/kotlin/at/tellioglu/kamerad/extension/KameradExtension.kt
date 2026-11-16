@@ -3,7 +3,7 @@ package at.tellioglu.kamerad.extension
 import android.util.Log
 import at.tellioglu.kamerad.BuildConfig
 import at.tellioglu.kamerad.R
-import at.tellioglu.kamerad.gopro.GoProController
+import at.tellioglu.kamerad.camera.CameraController
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.KarooExtension
 import io.hammerhead.karooext.models.InRideAlert
@@ -29,7 +29,7 @@ class KameradExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME) 
             if (connected) karooSystem.dispatch(RequestBluetooth(EXTENSION_ID))
         }
         serviceJob = CoroutineScope(Dispatchers.IO).launch {
-            GoProController.notices.collect { notice ->
+            CameraController.notices.collect { notice ->
                 karooSystem.dispatch(
                     InRideAlert(
                         id = "kamerad-notice",
@@ -48,7 +48,7 @@ class KameradExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME) 
 
     override fun onBonusAction(actionId: String) {
         when (KameradAction.fromActionId(actionId)) {
-            KameradAction.TOGGLE_RECORDING -> GoProController.toggleRecording(announce = true)
+            KameradAction.TOGGLE_RECORDING -> CameraController.toggleRecording(announce = true)
             null -> Log.w("Kamerad", "Unknown bonus action $actionId")
         }
     }

@@ -18,8 +18,6 @@ object GoProUuids {
     val SETTING_RESPONSE: UUID = gp("0075")
     val QUERY: UUID = gp("0076")
     val QUERY_RESPONSE: UUID = gp("0077")
-
-    val CLIENT_CHARACTERISTIC_CONFIG: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 }
 
 object GoProCommands {

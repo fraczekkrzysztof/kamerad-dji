@@ -204,6 +204,8 @@ Sources: `getting_started_guide.md` §3, `connect_logic.c`, `Q&A.md` §2.
 
 - `dji/DjiRSdk.kt` — frame builder/parser, CRCs, command payloads, `Status`, `ModeInfo`
 - `dji/RSdkLink.kt` — sequence matching, `request`, `respond`, incoming frames
-- `gopro/GoProBle.kt` — GATT client (shared with GoPro)
-- `gopro/GoProController.kt` — `connectDjiLoop`, `runDjiSession`, shutter, sleep, QS, state
+- `dji/DjiSession.kt` — handshake, status subscription, shutter, QS, sleep, status-to-state mapping
+- `camera/CameraBle.kt` — GATT client (shared with GoPro)
+- `camera/CameraController.kt` — leases, connection loop, linger, state, notices
 - `test/.../DjiRSdkTest.kt` — CRC and official frame vectors
+- `test/.../DjiStatusMappingTest.kt` — `1D/02` status to `CameraState.Connected` mapping

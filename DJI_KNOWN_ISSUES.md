@@ -121,6 +121,9 @@ UI, as it needs phone wake. `sessionReady` is unused for DJI loss detection; the
 
 - `dji/DjiRSdk.kt` — frames, CRCs, commands, status and mode parsing
 - `dji/RSdkLink.kt` — request/response matching, camera requests
-- `gopro/GoProController.kt` — session, sleep, mode switch, state
+- `dji/DjiSession.kt` — handshake, sleep, mode switch, status, state
+- `camera/CameraController.kt` — leases, connection loop, state, notices
+- `camera/CameraBle.kt` — GATT client and scan
 - `extension/ModeDataType.kt` — "Camera Mode" ride field
 - `test/.../DjiRSdkTest.kt` — CRC, official frames, status tests
+- `test/.../DjiStatusMappingTest.kt` — status-to-state mapping tests

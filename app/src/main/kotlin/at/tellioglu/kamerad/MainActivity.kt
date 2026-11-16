@@ -14,7 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
-import at.tellioglu.kamerad.gopro.GoProController
+import at.tellioglu.kamerad.camera.CameraController
 import at.tellioglu.kamerad.screens.KarooBackButton
 import at.tellioglu.kamerad.screens.MainScreen
 import at.tellioglu.kamerad.theme.AppTheme
@@ -32,12 +32,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        hasPermission = GoProController.hasBluetoothPermission()
+        hasPermission = CameraController.hasBluetoothPermission()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        hasPermission = GoProController.hasBluetoothPermission()
+        hasPermission = CameraController.hasBluetoothPermission()
         if (!hasPermission) permissionRequest.launch(permissions)
         val content = ComposeView(this).apply {
             setContent {
@@ -59,11 +59,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         // Keep the camera connected while the app is open
-        GoProController.acquire()
+        CameraController.acquire()
     }
 
     override fun onStop() {
-        GoProController.release()
+        CameraController.release()
         super.onStop()
     }
 }

@@ -37,6 +37,8 @@ import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
+private val CLIENT_CHARACTERISTIC_CONFIG: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
 private fun Context.bluetoothAdapter() =
     getSystemService(BluetoothManager::class.java)?.adapter ?: throw IOException("Bluetooth not available")
 
@@ -174,7 +176,7 @@ suspend fun bondWithCamera(context: Context, address: String) {
  * @param autoConnect false: a direct connection attempt, which is quick when the camera is advertising but
  *   gives up; true: Android's background connection, which waits patiently but can take much longer
  */
-class GoProBle(private val context: Context, val address: String, private val autoConnect: Boolean = true) {
+class CameraBle(private val context: Context, val address: String, private val autoConnect: Boolean = true) {
     private val device = context.bluetoothAdapter().getRemoteDevice(address)
     private var gatt: BluetoothGatt? = null
     private val opMutex = Mutex()
@@ -221,12 +223,12 @@ class GoProBle(private val context: Context, val address: String, private val au
         }
 
         override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
-            this@GoProBle.rssi = rssi
+            this@CameraBle.rssi = rssi
             pending?.complete(status to null)
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-            this@GoProBle.mtu = mtu
+            this@CameraBle.mtu = mtu
             pending?.complete(status to null)
         }
 
@@ -295,7 +297,7 @@ class GoProBle(private val context: Context, val address: String, private val au
         op("Enable notifications $uuid") { gatt ->
             val characteristic = gatt.characteristic(uuid)
             gatt.setCharacteristicNotification(characteristic, true)
-            val descriptor = characteristic.getDescriptor(GoProUuids.CLIENT_CHARACTERISTIC_CONFIG)
+            val descriptor = characteristic.getDescriptor(CLIENT_CHARACTERISTIC_CONFIG)
                 ?: throw IOException("No notification descriptor on $uuid")
             @Suppress("DEPRECATION")
             descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE

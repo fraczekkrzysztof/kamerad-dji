@@ -41,7 +41,7 @@ import at.tellioglu.kamerad.camera.CameraBrand
 import at.tellioglu.kamerad.camera.CameraState
 import at.tellioglu.kamerad.camera.EventLog
 import at.tellioglu.kamerad.camera.FoundCamera
-import at.tellioglu.kamerad.gopro.GoProController
+import at.tellioglu.kamerad.camera.CameraController
 import at.tellioglu.kamerad.camera.PairedCamera
 import at.tellioglu.kamerad.camera.bondWithCamera
 import at.tellioglu.kamerad.camera.scanForCameras
@@ -58,8 +58,8 @@ import kotlin.time.Duration.Companion.seconds
 fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val paired by GoProController.pairedCamera.collectAsState()
-    val state by GoProController.state.collectAsState()
+    val paired by CameraController.pairedCamera.collectAsState()
+    val state by CameraController.state.collectAsState()
 
     val found = remember { mutableStateListOf<FoundCamera>() }
     var scanJob by remember { mutableStateOf<Job?>(null) }
@@ -117,7 +117,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
                 if (camera.brand == CameraBrand.GOPRO) {
                     bondWithCamera(context, camera.address)
                 }
-                GoProController.setPairedCamera(PairedCamera(camera.address, camera.name, camera.brand))
+                CameraController.setPairedCamera(PairedCamera(camera.address, camera.name, camera.brand))
                 found.clear()
                 showPairing = false
                 // The screen now shows the camera and its status; no extra confirmation needed
@@ -165,13 +165,13 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
 
         val camera = paired
         if (camera != null) {
-            val model by GoProController.cameraModel.collectAsState()
+            val model by CameraController.cameraModel.collectAsState()
             Text("Camera: ${camera.name}" + (model?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.titleMedium)
-            val empty by GoProController.probablyEmpty.collectAsState()
+            val empty by CameraController.probablyEmpty.collectAsState()
             Text(statusText(state, now, empty))
             val connected = state as? CameraState.Connected
             Button(
-                onClick = { GoProController.toggleRecording(announce = false) },
+                onClick = { CameraController.toggleRecording(announce = false) },
                 // The camera reports itself busy while recording, so stopping must stay possible
                 enabled = connected != null && (connected.recording || !connected.busy),
                 colors = if (connected?.recording == true) {
@@ -183,7 +183,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
             ) {
                 Text(if (connected?.recording == true) "Stop recording" else "Start recording")
             }
-            OutlinedButton(onClick = { GoProController.togglePower(announce = false) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { CameraController.togglePower(announce = false) }, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     when {
                         connected != null -> "Switch camera off"
@@ -194,7 +194,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
             }
             if (camera.brand == CameraBrand.DJI) {
                 OutlinedButton(
-                    onClick = { GoProController.cycleCaptureMode(announce = true) },
+                    onClick = { CameraController.cycleCaptureMode(announce = true) },
                     // The camera refuses a mode change while recording
                     enabled = connected != null && !connected.recording,
                     modifier = Modifier.fillMaxWidth(),
@@ -268,7 +268,7 @@ private fun HelpButton(onClick: () -> Unit) {
 /** Answers to the common questions, so they can be looked up on the Karoo during a ride (same as "Good to know" on the website). */
 @Composable
 private fun HelpScreen(onClose: () -> Unit) {
-    val idleMinutes by GoProController.idleMinutes.collectAsState()
+    val idleMinutes by CameraController.idleMinutes.collectAsState()
     val idleOff = if (idleMinutes > 0) "after $idleMinutes minutes without recording" else "never (set on the main screen)"
     Column(
         modifier = Modifier
@@ -395,10 +395,10 @@ private fun EventLogScreen(onClose: () -> Unit) {
 /** Cycles how long the camera may sit idle after a recording before it is switched off. */
 @Composable
 private fun IdleOffButton() {
-    val minutes by GoProController.idleMinutes.collectAsState()
+    val minutes by CameraController.idleMinutes.collectAsState()
     val options = listOf(2, 5, 10, 15, 0)
     OutlinedButton(
-        onClick = { GoProController.setIdleMinutes(options[(options.indexOf(minutes) + 1) % options.size]) },
+        onClick = { CameraController.setIdleMinutes(options[(options.indexOf(minutes) + 1) % options.size]) },
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(if (minutes == 0) "Switch off when idle: never" else "Switch off after $minutes min without recording")
@@ -407,12 +407,12 @@ private fun IdleOffButton() {
 
 @Composable
 private fun ForgetCameraButton() {
-    OutlinedButton(onClick = { GoProController.setPairedCamera(null) }, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { CameraController.setPairedCamera(null) }, modifier = Modifier.fillMaxWidth()) {
         Text("Forget camera")
     }
 }
 
-private fun statusText(state: CameraState, now: Long, empty: GoProController.ProbablyEmpty?): String = when (state) {
+private fun statusText(state: CameraState, now: Long, empty: CameraController.ProbablyEmpty?): String = when (state) {
     CameraState.NotPaired -> "Not paired"
     CameraState.NoPermission -> "Bluetooth permission missing"
     CameraState.Standby, CameraState.Searching ->

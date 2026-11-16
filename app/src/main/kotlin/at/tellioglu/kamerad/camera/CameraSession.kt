@@ -7,15 +7,15 @@ import kotlin.time.Duration
 /**
  * One camera protocol behind a BLE link: handshake, status parsing and commands for a brand
  * (GoPro TLV, DJI R SDK). A session runs one connection attempt; the connection policy
- * (leases, retries, backoff, linger) lives in [at.tellioglu.kamerad.gopro.GoProController].
+ * (leases, retries, backoff, linger) lives in [CameraController].
  */
 interface CameraSession {
     /**
      * Connects, performs the handshake and keeps the session until the link drops.
      * Status changes go through [CameraSessionHost].
-     * @throws CameraNotAnsweringException when the camera did not answer within [linkTimeout]
+     * @throws CameraNotAnsweringException when the GoPro session got no answer within [linkTimeout]
      */
-    suspend fun run(ble: GoProBle, linkTimeout: Duration)
+    suspend fun run(ble: CameraBle, linkTimeout: Duration)
 
     /** Shutter: start/stop recording, or take a photo when the camera is in photo mode. */
     suspend fun shutter()
@@ -23,7 +23,10 @@ interface CameraSession {
     /** Puts the camera to sleep (off); may retry while the camera is still saving a recording. */
     suspend fun sleep()
 
-    /** Cycles the camera's own capture modes. Unsupported by cameras without a mode command. */
+    /**
+     * Cycles the camera's own capture modes.
+     * @throws UnsupportedOperationException when the camera has no mode command (GoPro)
+     */
     suspend fun cycleMode()
 }
 

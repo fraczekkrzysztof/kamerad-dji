@@ -5,7 +5,7 @@ import androidx.glance.action.Action
 import at.tellioglu.kamerad.dji.DjiRSdk
 import at.tellioglu.kamerad.camera.CameraBrand
 import at.tellioglu.kamerad.camera.CameraState
-import at.tellioglu.kamerad.gopro.GoProController
+import at.tellioglu.kamerad.camera.CameraController
 
 /** Shows the camera's capture mode; tap switches to the next one (video, photo, slow-mo). */
 class ModeDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {
@@ -18,7 +18,7 @@ class ModeDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {
 
     override fun model(state: CameraState, pending: TapConfirmation.Pending?, compact: Boolean): TileModel =
         // Only DJI cameras have a mode the R SDK can switch
-        if (GoProController.pairedCamera.value?.brand != CameraBrand.DJI) {
+        if (CameraController.pairedCamera.value?.brand != CameraBrand.DJI) {
             TileModel("Mode", "DJI only", TileModel.UNAVAILABLE)
         } else {
             TileModel.unavailable(state) ?: when (state) {
