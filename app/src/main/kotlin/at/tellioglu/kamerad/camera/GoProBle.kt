@@ -1,4 +1,4 @@
-package at.tellioglu.kamerad.gopro
+package at.tellioglu.kamerad.camera
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -19,6 +19,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import at.tellioglu.kamerad.gopro.GoProUuids
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -35,17 +36,6 @@ import java.io.IOException
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-
-enum class CameraBrand {
-    GOPRO,
-    DJI,
-}
-
-data class FoundCamera(
-    val address: String,
-    val name: String,
-    val brand: CameraBrand = CameraBrand.GOPRO,
-)
 
 private fun Context.bluetoothAdapter() =
     getSystemService(BluetoothManager::class.java)?.adapter ?: throw IOException("Bluetooth not available")

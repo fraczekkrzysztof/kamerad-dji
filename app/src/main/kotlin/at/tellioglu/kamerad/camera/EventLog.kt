@@ -1,4 +1,4 @@
-package at.tellioglu.kamerad.gopro
+package at.tellioglu.kamerad.camera
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow

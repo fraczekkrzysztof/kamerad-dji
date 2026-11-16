@@ -1,6 +1,6 @@
 package at.tellioglu.kamerad.extension
 
-import at.tellioglu.kamerad.gopro.CameraState
+import at.tellioglu.kamerad.camera.CameraState
 
 /** Camera battery level: a battery icon filled to the level plus the percentage. Not tappable. */
 class BatteryDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {

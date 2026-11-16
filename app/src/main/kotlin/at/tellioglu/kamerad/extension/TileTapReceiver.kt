@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.glance.action.Action
 import androidx.glance.appwidget.action.actionSendBroadcast
-import at.tellioglu.kamerad.gopro.CameraState
+import at.tellioglu.kamerad.camera.CameraState
 import at.tellioglu.kamerad.gopro.GoProController
 
 /**

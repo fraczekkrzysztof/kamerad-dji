@@ -3,7 +3,7 @@ package at.tellioglu.kamerad.extension
 import android.content.Context
 import android.os.SystemClock
 import androidx.glance.action.Action
-import at.tellioglu.kamerad.gopro.CameraState
+import at.tellioglu.kamerad.camera.CameraState
 
 /** Shows the camera state; tap starts or stops recording (switching the camera on if needed). */
 class RecordDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {

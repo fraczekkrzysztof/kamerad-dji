@@ -3,8 +3,8 @@ package at.tellioglu.kamerad.extension
 import android.content.Context
 import androidx.glance.action.Action
 import at.tellioglu.kamerad.dji.DjiRSdk
-import at.tellioglu.kamerad.gopro.CameraBrand
-import at.tellioglu.kamerad.gopro.CameraState
+import at.tellioglu.kamerad.camera.CameraBrand
+import at.tellioglu.kamerad.camera.CameraState
 import at.tellioglu.kamerad.gopro.GoProController
 
 /** Shows the camera's capture mode; tap switches to the next one (video, photo, slow-mo). */

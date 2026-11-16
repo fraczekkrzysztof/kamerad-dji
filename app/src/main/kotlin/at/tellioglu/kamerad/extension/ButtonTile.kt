@@ -31,7 +31,7 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import at.tellioglu.kamerad.R
-import at.tellioglu.kamerad.gopro.CameraState
+import at.tellioglu.kamerad.camera.CameraState
 import at.tellioglu.kamerad.gopro.GoProController
 import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.internal.ViewEmitter

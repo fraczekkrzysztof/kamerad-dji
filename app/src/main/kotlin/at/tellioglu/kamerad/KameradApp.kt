@@ -1,7 +1,7 @@
 package at.tellioglu.kamerad
 
 import android.app.Application
-import at.tellioglu.kamerad.gopro.EventLog
+import at.tellioglu.kamerad.camera.EventLog
 import at.tellioglu.kamerad.gopro.GoProController
 
 class KameradApp : Application() {

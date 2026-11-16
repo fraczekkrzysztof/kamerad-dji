@@ -2,7 +2,7 @@ package at.tellioglu.kamerad.extension
 
 import android.content.Context
 import androidx.glance.action.Action
-import at.tellioglu.kamerad.gopro.CameraState
+import at.tellioglu.kamerad.camera.CameraState
 
 /** Shows whether the camera is on; tap switches it on or off. */
 class PowerDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {
