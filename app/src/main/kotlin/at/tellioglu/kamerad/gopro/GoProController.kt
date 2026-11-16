@@ -14,10 +14,15 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import at.tellioglu.kamerad.camera.CameraBrand
+import at.tellioglu.kamerad.camera.CameraNotAnsweringException
+import at.tellioglu.kamerad.camera.CameraSession
+import at.tellioglu.kamerad.camera.CameraSessionHost
 import at.tellioglu.kamerad.camera.CameraState
 import at.tellioglu.kamerad.camera.EventLog
 import at.tellioglu.kamerad.camera.GoProBle
 import at.tellioglu.kamerad.camera.PairedCamera
+import at.tellioglu.kamerad.camera.bluetoothStateChanges
+import at.tellioglu.kamerad.camera.bluetoothStateName
 import at.tellioglu.kamerad.camera.listenForCamera
 import at.tellioglu.kamerad.dji.DjiRSdk
 import at.tellioglu.kamerad.dji.DjiUuids
@@ -50,8 +55,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
@@ -61,7 +64,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Owns the BLE connection to the paired GoPro.
+ * Owns the BLE connection to the paired camera.
  *
  * The camera is only connected (and kept awake) while someone holds a lease via [acquire]:
  * a visible data field, the open app, or a pending button press. After the last lease is
@@ -98,12 +101,8 @@ object GoProController {
 
     /** While the camera cannot be reached, holding the connection adds nothing: let go sooner. */
     private val LINGER_UNREACHABLE = 30.seconds
-    private val KEEP_ALIVE_INTERVAL = 3.seconds
-    private val READY_TIMEOUT = 20.seconds
     private val DIRECT_CONNECT_TIMEOUT = 8.seconds
 
-    private val RSSI_INTERVAL = 10.seconds
-    private val PRESET_POLL_INTERVAL = 5.seconds
     private val ADVERTISING_LISTEN = 10.seconds
     private val BACKGROUND_CONNECT_WINDOW = 30.seconds
 
@@ -153,12 +152,10 @@ object GoProController {
     private var sessionReady = false
     private var connectLogged = false
 
-    private var lastLoggedBattery: Int? = null
-    private var lastReportedRecording: Boolean? = null
-
     private var lastDjiRecording: Boolean? = null
     private var lastDjiMode: Int? = null
     private var lastDjiUserMode: Int? = null
+    private var lastDjiLoggedBattery: Int? = null
 
     /** The R SDK link of the current DJI session (null when not connected). */
     @Volatile
@@ -199,7 +196,7 @@ object GoProController {
 
     /**
      * The camera was switched on again by Kamerad after it switched it off: it wakes up in its default preset
-     * (usually video), so the preset it had before is loaded again (see [restorePreset]).
+     * (usually video), so the preset it had before is loaded again (see [GoProSession.restorePreset]).
      */
     @Volatile
     private var wokenByUs = false
@@ -216,8 +213,6 @@ object GoProController {
     private var recordedSinceOn = false
 
     private val users = MutableStateFlow(0)
-    private val commandResponses = MutableSharedFlow<TlvResponse>(extraBufferCapacity = 8)
-    private val commandMutex = Mutex()
     private val actionRunning = AtomicBoolean(false)
     private val qsRequests = Channel<Unit>(Channel.UNLIMITED)
     private val qsPending = AtomicInteger(0)
@@ -245,7 +240,47 @@ object GoProController {
     private val screenOn: StateFlow<Boolean> = _screenOn.asStateFlow()
 
     @Volatile
-    private var currentBle: GoProBle? = null
+    private var currentSession: CameraSession? = null
+
+    private val sessionHost = object : CameraSessionHost {
+        override val state: StateFlow<CameraState> get() = _state
+
+        override fun setState(state: CameraState) {
+            _state.value = state
+        }
+
+        override fun updateState(update: (CameraState) -> CameraState) {
+            _state.update(update)
+        }
+
+        override fun event(message: String) = GoProController.event(message)
+
+        override fun rememberBattery(percent: Int) {
+            if (lastBattery != percent) prefs.edit().putInt(KEY_LAST_BATTERY, percent).apply()
+            lastBattery = percent
+        }
+
+        override fun rememberModel(model: String) {
+            if (model == _cameraModel.value) return
+            prefs.edit().putString(KEY_MODEL, model).apply()
+            _cameraModel.value = model
+        }
+
+        override fun markReady() {
+            sessionReady = true
+            connectLogged = false
+            GoProController.setProbablyEmpty(null)
+        }
+
+        override fun lastPreset(): Int? =
+            if (prefs.contains(KEY_PRESET)) prefs.getInt(KEY_PRESET, 0) else null
+
+        override fun rememberPreset(preset: Int) {
+            if (prefs.getInt(KEY_PRESET, -1) == preset) return
+            prefs.edit().putInt(KEY_PRESET, preset).apply()
+            event("Camera preset: id 0x${Integer.toHexString(preset)}")
+        }
+    }
 
     fun init(context: Context) {
         if (::appContext.isInitialized) return
@@ -267,6 +302,7 @@ object GoProController {
         scope.launch { manageConnection() }
         scope.launch { watchIdle() }
         scope.launch { watchBluetooth() }
+        scope.launch { sendQuickSwitchPresses() }
     }
 
     /** Logs when the Karoo's Bluetooth switches on or off, as that also ends the connection to the camera. */
@@ -274,7 +310,6 @@ object GoProController {
         bluetoothStateChanges(appContext).collect { state ->
             event("Karoo Bluetooth ${bluetoothStateName(state)}")
         }
-        scope.launch { sendQuickSwitchPresses() }
     }
 
     fun setIdleMinutes(minutes: Int) {
@@ -392,7 +427,7 @@ object GoProController {
             }
         } else {
             val start = !connected.recording
-            setRecording(start)
+            requireSession().shutter()
             if (announce) _notices.emit(Notice(if (start) "Recording started" else "Recording stopped", isError = false))
         }
     }
@@ -490,13 +525,11 @@ object GoProController {
         // The camera rejects "sleep" while it is recording: stop the recording first and let it finish saving
         if ((_state.value as? CameraState.Connected)?.recording == true) {
             event("Stopping the recording before switching off")
-            setRecording(false)
+            requireSession().shutter()
             withTimeoutOrNull(8.seconds) { state.first { it is CameraState.Connected && !it.recording && !it.busy } }
         }
-        // A HERO8 doesn't report a preset changed on the camera: ask for it, so the wake brings back the right one
-        askForPreset()
-        delay(500)
-        sleepWithRetry()
+        sleepRequestedAt = SystemClock.elapsedRealtime()
+        requireSession().sleep()
         // Stop connecting, which would wake the camera again
         setSwitchedOff(true)
         if (announce) _notices.emit(Notice("Camera switched off", detail, isError = false))
@@ -548,62 +581,8 @@ object GoProController {
         }
     }
 
-    /** Asks the camera for its active preset; the answer is remembered in [onQueryResponse]. */
-    private suspend fun askForPreset() {
-        try {
-            currentBle?.write(GoProUuids.QUERY, GoProCommands.getStatus(GoProStatus.ACTIVE_PRESET))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // the preset is only remembered for the next wake: never fail because of it
-        }
-    }
-
-    /** Puts the camera to sleep; it may still refuse for a moment while it finishes saving a recording. */
-    private suspend fun sleepWithRetry() {
-        sleepRequestedAt = SystemClock.elapsedRealtime()
-        repeat(6) { attempt ->
-            event("Sleep")
-            try {
-                sendCommand(GoProCommands.SLEEP_COMMAND, GoProCommands.SLEEP)
-                return
-            } catch (e: IllegalStateException) {
-                // "command rejected": camera busy
-                if (attempt == 5) throw e
-                event("Camera not ready to sleep yet: ${e.message}")
-                delay(1.seconds)
-            }
-        }
-    }
-
-    private suspend fun setRecording(on: Boolean) {
-        event("Shutter ${if (on) "on" else "off"}")
-        sendCommand(GoProCommands.shutter(on), GoProCommands.SET_SHUTTER)
-        // Optimistic update; the camera's status push confirms it shortly after
-        _state.update { current ->
-            if (current is CameraState.Connected) {
-                current.copy(recording = on, recordingSince = if (on) SystemClock.elapsedRealtime() else null)
-            } else {
-                current
-            }
-        }
-    }
-
-    /** Writes a command and waits for the camera's response to [commandId]. */
-    private suspend fun sendCommand(command: ByteArray, commandId: Int): TlvResponse {
-        val ble = currentBle ?: throw IllegalStateException("not connected")
-        return commandMutex.withLock {
-            coroutineScope {
-                val response = async(start = CoroutineStart.UNDISPATCHED) {
-                    commandResponses.first { it.id == commandId }
-                }
-                ble.write(GoProUuids.COMMAND, command)
-                val result = withTimeout(5.seconds) { response.await() }
-                if (result.status != 0) throw IllegalStateException("command rejected (status ${result.status})")
-                result
-            }
-        }
-    }
+    /** The session of the current connection attempt; actions only run while the camera is connected. */
+    private fun requireSession(): CameraSession = currentSession ?: throw IllegalStateException("not connected")
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun manageConnection() {
@@ -697,8 +676,16 @@ object GoProController {
             _state.value = CameraState.Searching
             val direct = attempt++ % 2 == 0
             val ble = GoProBle(appContext, camera.address, autoConnect = !direct)
+            // Only logged once per outage: the attempts repeat every few seconds and would fill the history
+            if (!connectLogged) {
+                connectLogged = true
+                event("Connecting to camera")
+            }
+            // Consumed once per wake, so a failed attempt does not lose the preset restore
+            val session = GoProSession(sessionHost) { wokenByUs.also { wokenByUs = false } }
+            currentSession = session
             try {
-                runSession(ble, direct, linkTimeout = if (direct) DIRECT_CONNECT_TIMEOUT else BACKGROUND_CONNECT_WINDOW)
+                session.run(ble, linkTimeout = if (direct) DIRECT_CONNECT_TIMEOUT else BACKGROUND_CONNECT_WINDOW)
             } catch (e: CameraNotAnsweringException) {
                 // Only the first miss is logged: hundreds of identical lines would push out what matters
                 if (attempt == 1) event("No answer from the camera, trying again until it answers")
@@ -713,7 +700,7 @@ object GoProController {
             } catch (e: Exception) {
                 event("Camera session ended: ${e.message}")
             } finally {
-                currentBle = null
+                currentSession = null
                 ble.close()
             }
             if (sessionReady) {
@@ -758,7 +745,6 @@ object GoProController {
             _state.value = CameraState.Searching
             val direct = attempt++ % 2 == 0
             val ble = GoProBle(appContext, camera.address, autoConnect = !direct)
-            currentBle = ble
             try {
                 runDjiSession(ble, camera, linkTimeout = if (direct) DIRECT_CONNECT_TIMEOUT else BACKGROUND_CONNECT_WINDOW)
                 // A ready session that ended (the camera went away or slept): start over with a direct attempt
@@ -775,7 +761,6 @@ object GoProController {
             } catch (e: Exception) {
                 event("DJI session error: ${e.message}")
             } finally {
-                currentBle = null
                 ble.close()
             }
             if (switchedOff.value) continue
@@ -962,9 +947,9 @@ object GoProController {
         if (status.battery in 0..100) {
             if (lastBattery != status.battery) prefs.edit().putInt(KEY_LAST_BATTERY, status.battery).apply()
             lastBattery = status.battery
-            val logged = lastLoggedBattery
+            val logged = lastDjiLoggedBattery
             if (logged == null || status.battery != logged && (status.battery <= 20 || kotlin.math.abs(status.battery - logged) >= 10)) {
-                lastLoggedBattery = status.battery
+                lastDjiLoggedBattery = status.battery
                 event("DJI battery: ${status.battery}%")
             }
         }
@@ -1137,7 +1122,7 @@ object GoProController {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            event("Could not listen for the camera: ${e.message} (Karoo Bluetooth: ${currentBluetoothState(appContext)})")
+            event("Could not listen for the camera: ${e.message}")
             return
         }
         val heard = rssi != null
@@ -1203,222 +1188,6 @@ object GoProController {
                 putLong(KEY_EMPTY_AT, value.atMillis)
             }
         }.apply()
-    }
-
-    /** The camera didn't answer within the time allowed for this connection attempt. */
-    private class CameraNotAnsweringException : Exception()
-
-    private suspend fun runSession(ble: GoProBle, direct: Boolean, linkTimeout: Duration) = coroutineScope {
-        val commandPackets = PacketAccumulator()
-        val queryPackets = PacketAccumulator()
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            ble.notifications.collect { (uuid, data) ->
-                when (uuid) {
-                    GoProUuids.COMMAND_RESPONSE ->
-                        commandPackets.accept(data)?.let(TlvResponse::parse)?.let { commandResponses.emit(it) }
-                    GoProUuids.QUERY_RESPONSE ->
-                        queryPackets.accept(data)?.let(TlvResponse::parse)?.let(::onQueryResponse)
-                }
-            }
-        }
-
-        // Only logged once per outage: the attempts repeat every few seconds and would fill the history
-        if (!connectLogged) {
-            connectLogged = true
-            event("Connecting to camera")
-        }
-        val started = SystemClock.elapsedRealtime()
-        fun elapsed() = "${(SystemClock.elapsedRealtime() - started) / 1000.0} s"
-        val answered = ble.connect(linkTimeout, onLinkUp = {
-            // The camera has answered; it may take a few more seconds until it is ready
-            _state.value = CameraState.Starting
-            event("Camera answered (link up) after ${elapsed()}")
-        })
-        if (!answered) throw CameraNotAnsweringException()
-        event("Camera services discovered after ${elapsed()}")
-        ble.enableNotifications(GoProUuids.COMMAND_RESPONSE)
-        ble.enableNotifications(GoProUuids.SETTING_RESPONSE)
-        ble.enableNotifications(GoProUuids.QUERY_RESPONSE)
-        currentBle = ble
-        // Stay in "Starting" until the camera accepts commands: right after waking up it still rejects them
-        val justWokeUp = awaitCameraReady()
-        // Before "Connected", so a REC tap that woke the camera captures in the restored preset
-        if (justWokeUp || wokenByUs) restorePreset()
-        wokenByUs = false
-        _state.value = CameraState.Connected()
-        sessionReady = true
-        connectLogged = false
-        lastLoggedBattery = null
-        lastReportedRecording = null
-        setProbablyEmpty(null)
-        event("Camera ready after ${elapsed()}")
-        ble.write(
-            GoProUuids.QUERY,
-            GoProCommands.registerStatusUpdates(
-                GoProStatus.BUSY,
-                GoProStatus.ENCODING,
-                GoProStatus.VIDEO_DURATION,
-                GoProStatus.BATTERY_PERCENT,
-                GoProStatus.ACTIVE_PRESET,
-            ),
-        )
-
-        launch {
-            while (true) {
-                delay(KEEP_ALIVE_INTERVAL)
-                ble.write(GoProUuids.SETTING, GoProCommands.KEEP_ALIVE)
-            }
-        }
-
-        // A HERO8 reports its preset only when asked (HERO11: also pushed when it changes)
-        launch {
-            while (true) {
-                delay(PRESET_POLL_INTERVAL)
-                askForPreset()
-            }
-        }
-
-        // The signal strength before a lost connection tells a weak link (distance, body in the way) from other causes
-        var lastRssi: Int? = null
-        var weakestRssi: Int? = null
-        launch {
-            while (true) {
-                delay(RSSI_INTERVAL)
-                try {
-                    val rssi = ble.readRssi()
-                    lastRssi = rssi
-                    weakestRssi = minOf(weakestRssi ?: rssi, rssi)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // only a diagnostic: never end the session because of it
-                }
-            }
-        }
-
-        ble.disconnected.await()
-        val signal = lastRssi?.let { ", signal before: $it dBm, weakest $weakestRssi dBm" } ?: ""
-        event("Camera disconnected (${describeDisconnect(ble.disconnectStatus)}$signal, Karoo Bluetooth: ${currentBluetoothState(appContext)})")
-        coroutineContext.cancelChildren()
-    }
-
-    /**
-     * Loads the preset the camera had when Kamerad last saw it (e.g. photo), as a camera that wakes up starts in
-     * its default preset (usually video). Only after a wake: a camera that was already on may have been switched
-     * to another preset by hand on purpose.
-     */
-    private suspend fun restorePreset() {
-        if (!prefs.contains(KEY_PRESET)) return
-        val preset = prefs.getInt(KEY_PRESET, 0)
-        repeat(3) { attempt ->
-            try {
-                sendCommand(GoProCommands.loadPreset(preset), GoProCommands.LOAD_PRESET)
-                event("Loaded the camera's last preset again (${presetName(preset)})")
-                return
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // e.g. the preset was deleted on the camera: it stays in its default preset
-                if (attempt == 2) event("Could not load the camera's last preset (${presetName(preset)}): ${e.message}")
-                delay(500)
-            }
-        }
-    }
-
-    private fun presetName(id: Int) = "id 0x${Integer.toHexString(id)}"
-
-    /**
-     * Waits until the camera accepts commands, by asking it for its model (e.g. "HERO8 Black", remembered).
-     * A camera that has just woken up answers "not ready" for a moment; gives up after [READY_TIMEOUT]
-     * and carries on, so a camera that never answers this command isn't blocked.
-     * @return the camera had just woken up (it didn't accept the first request)
-     */
-    private suspend fun awaitCameraReady(): Boolean {
-        val started = SystemClock.elapsedRealtime()
-        var attempts = 0
-        while (true) {
-            attempts++
-            try {
-                val model = parseModelName(sendCommand(GoProCommands.GET_HARDWARE_INFO_COMMAND, GoProCommands.GET_HARDWARE_INFO).payload)
-                event("Camera model: $model (accepted commands after $attempts attempt(s))")
-                if (model != null && model != _cameraModel.value) {
-                    prefs.edit().putString(KEY_MODEL, model).apply()
-                    _cameraModel.value = model
-                }
-                return attempts > 1
-            } catch (e: TimeoutCancellationException) {
-                // No answer within the command timeout: try again like any other failure
-                event("Camera didn't answer (attempt $attempts)")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                event("Camera not ready yet (attempt $attempts): ${e.message}")
-            }
-            if (SystemClock.elapsedRealtime() - started > READY_TIMEOUT.inWholeMilliseconds) {
-                event("Camera never accepted the model request; carrying on")
-                return true
-            }
-            delay(500)
-        }
-    }
-
-    private fun onQueryResponse(response: TlvResponse) {
-        if (response.status != 0) return
-        if (response.id !in setOf(GoProCommands.QUERY_GET_STATUS, GoProCommands.QUERY_REGISTER_STATUS, GoProCommands.QUERY_STATUS_PUSH)) return
-        val values = response.values()
-        // The duration is pushed every second (and with junk values while idle), so don't log it
-        values.filterKeys { it != GoProStatus.VIDEO_DURATION }.takeIf { it.isNotEmpty() }?.let { logged ->
-            Log.d(TAG, "Status: " + logged.entries.joinToString { (id, value) -> "$id=${value.toUnsignedInt()}" })
-        }
-        values[GoProStatus.BATTERY_PERCENT]?.let {
-            val percent = it.toUnsignedInt().toInt()
-            if (lastBattery != percent) prefs.edit().putInt(KEY_LAST_BATTERY, percent).apply()
-            lastBattery = percent
-            // Every 10 %, and every single step when it gets low: the trail before a battery runs out
-            val logged = lastLoggedBattery
-            if (logged == null || percent != logged && (percent <= 20 || kotlin.math.abs(percent - logged) >= 10)) {
-                lastLoggedBattery = percent
-                event("Camera battery: $percent%")
-            }
-        }
-        values[GoProStatus.ACTIVE_PRESET]?.let {
-            val preset = it.toUnsignedInt().toInt()
-            if (!prefs.contains(KEY_PRESET) || prefs.getInt(KEY_PRESET, 0) != preset) {
-                prefs.edit().putInt(KEY_PRESET, preset).apply()
-                event("Camera preset: ${presetName(preset)}")
-            }
-        }
-        values[GoProStatus.ENCODING]?.let {
-            val recording = it.toUnsignedInt() != 0L
-            if (recording != lastReportedRecording) {
-                lastReportedRecording = recording
-                event("Camera reports: ${if (recording) "recording" else "not recording"}")
-            }
-        }
-        _state.update { current ->
-            if (current !is CameraState.Connected) return@update current
-            var next: CameraState.Connected = current
-            values[GoProStatus.BUSY]?.let { next = next.copy(busy = it.toUnsignedInt() != 0L) }
-            values[GoProStatus.BATTERY_PERCENT]?.let { next = next.copy(batteryPercent = it.toUnsignedInt().toInt()) }
-            values[GoProStatus.ENCODING]?.let { encoding ->
-                val recording = encoding.toUnsignedInt() != 0L
-                next = next.copy(
-                    recording = recording,
-                    recordingSince = when {
-                        !recording -> null
-                        else -> next.recordingSince ?: SystemClock.elapsedRealtime()
-                    },
-                )
-            }
-            values[GoProStatus.VIDEO_DURATION]?.let { duration ->
-                val seconds = duration.toUnsignedInt()
-                // Ignore implausible values (seen while idle); a recording is shorter than a day
-                if (next.recording && seconds < 24 * 3600) {
-                    next = next.copy(recordingSince = SystemClock.elapsedRealtime() - seconds * 1000)
-                }
-            }
-            next
-        }
     }
 
     fun hasBluetoothPermission(): Boolean {
