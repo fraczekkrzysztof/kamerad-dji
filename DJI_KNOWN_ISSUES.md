@@ -22,17 +22,26 @@ Sources used below:
   [`BLUETOOTH_PRIVILEGED`](https://developer.android.com/reference/android/Manifest.permission#BLUETOOTH_PRIVILEGED)
 - The rest of the demo sources are listed in [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md#sources).
 
-## Do not retry (already investigated, proven not to work)
+## Do not retry without new evidence (already investigated)
 
-1. **Wake advertising.** Do not add `BLUETOOTH_ADVERTISE` back or rebuild the wake packet. The camera
-   accepts the wake advertisement only from a public BLE own address, which needs the privileged
-   `BLUETOOTH_PRIVILEGED` permission; an app cannot force the advertising address to match the GATT
-   address either, and Android's minimum interval is 100 ms against the remote's 20 ms
-   (`INTERVAL_MIN = 160` in AOSP `AdvertisingSetParameters`; DJI sends at 0x20 = 20 ms in `ble.c`).
-   Reproduced by several developers in [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24).
-   On our camera both MAC byte orders and 25 s of advertising were tried, with and without the link,
-   and with four parallel advertising sets — no wake. Sleep from the app works; wake is done with
-   the camera's own button, after which the app reconnects by itself.
+1. **Wake advertising (unresolved, not proven impossible).** Do not add `BLUETOOTH_ADVERTISE`
+   back to the release or repeat the old wake advertising without a new measurement plan.
+   The old attempts (both MAC byte orders, 25 s, with and without the link, four parallel
+   advertising sets) never woke the camera, and a link drop + reconnect does not wake it
+   either (2026-11-16: four direct/background attempts timed out; the camera's button then
+   ended the link and the app reconnected). The usual explanation — the camera accepts the
+   advertisement only from a public BLE own address — is a **hypothesis**, not a confirmed
+   cause: [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24)
+   reports the same symptom on other cameras and suggests it, but DJI has not confirmed it.
+   On our Karoo 3 (Android 12, `user` build) an app cannot choose the own address or use
+   directed/high-duty advertising: the framework has no `setOwnAddressType`, `setDirected`,
+   `setHighDutyCycle` or `setPeerAddress`; `adb root` fails and `BLUETOOTH_PRIVILEGED` is
+   not grantable. Android's minimum interval is 100 ms against the remote's 20 ms
+   (`INTERVAL_MIN = 160` in AOSP `AdvertisingSetParameters`; DJI sends at 0x20 = 20 ms in
+   `ble.c`). Sleep from the app works; wake is done with the camera's own button, after
+   which the app reconnects. If this is revisited, start with the measurements in
+   [Wake experiment (2026-11-16)](#wake-experiment-2026-11-16), not with another
+   advertising loop.
 2. **DUML (`0x55`) for control.** DUML is only for pairing/Wi-Fi. Record, photo, mode, sleep and
    status use the R SDK (`0xAA`) — `protocol.md` and `Q&A.md` §1: "only frames starting with `0xAA`
    need to be processed". Do not re-add CRC16 `0x1021` or a `[0x01, 0x00]` handshake; the working
@@ -95,6 +104,59 @@ our event log for the observed link behaviour.
   reconnects automatically.
 - A command with no answer marks the camera asleep and tells the user what to do.
 
+## Wake experiment (2026-11-16)
+
+Goal: wake an Action 4 from Kamerad on the Karoo 3 without the camera's button, or prove
+that an unprivileged app cannot. The experiment was paused because there was no time to
+build the debug advertising lab. The current behaviour (sleep + camera button + automatic
+reconnect) stays unchanged.
+
+### Tested
+
+- **Link drop + reconnect: negative.** Sleep was accepted at `19:10:18` (`00/1A`,
+  `ret_code = 0`). Kamerad was force-stopped (link dropped), restarted, and the user asked
+  it to switch on. Four direct/background attempts between `19:13:54` and `19:15:08` all
+  timed out. The camera's button at `19:15:38` made it reachable: `DJI link up` at
+  `19:15:46`, R SDK connected at `19:15:47`. A sleeping camera does not accept a
+  connection, and nothing suggests it advertises in a way a background connect can use.
+- **Hard limits: closed (read-only).** `adb root` → `adbd cannot run as root in
+  production builds`; `id` is `shell`; `ro.build.type=user`, `ro.debuggable=0`.
+  `pm grant ... BLUETOOTH_PRIVILEGED` → `SecurityException: ... is not a changeable
+  permission type`. Searching all `classes*.dex` in `/system/framework/framework.jar`
+  found `setInterval`, `setConnectable`, `setScannable`, `setLegacyMode`,
+  `setTxPowerLevel`, but not `setOwnAddressType`/`getOwnAddressType`, `setDirected`/
+  `isDirected`, `setHighDutyCycle`/`isHighDutyCycle` or `setPeerAddress`/
+  `getPeerAddress`. So an app on this Android 12 build cannot choose the advertising own
+  address, cannot use directed/high-duty advertising, and cannot obtain
+  `BLUETOOTH_PRIVILEGED` without a privileged install (root/flashing).
+
+### Open
+
+- **Controller identity.** The app sends the fixed MAC `02:00:00:00:00:01` in `00/19`,
+  while the advertisement comes from an address chosen by Android. If the camera filters
+  wake advertisements by the controller address it learned, earlier attempts could not
+  succeed. A debug build could try the Karoo's public adapter address
+  `B0:FF:72:31:E1:85` and, if measurable, the actual advertiser address.
+- **Raw frame.** The demo sends exactly 11 bytes (`0A FF 57 4B 50` + reversed MAC) with
+  no AD Flags; Android may add its own AD elements. Only a capture of the on-air packet
+  can show whether this matters.
+- **Timing/state.** Advertising immediately after the sleep acknowledgement, 10 s/60 s
+  later, and after the camera's auto power off were not tested with a controlled log.
+
+### If resumed
+
+- Budget about **3–5 hours**: a debug-only advertising/scanning lab (separate
+  `applicationId`, no Karoo extension, no release changes) is 30–45 min; identity and
+  payload trials 1–1.5 h; timing windows 25–40 min; analysis/documentation 30–45 min.
+- Equipment: the Karoo, the camera and a Mac. macOS CoreBluetooth cannot reveal the BLE
+  MAC; it can only confirm payload/RSSI/timing. A self-scan on the Karoo may not see its
+  own advertisement; without a second Android or an HCI capture, the identity and raw-frame
+  questions may stay unproven.
+- Start with the identity test, not with repeating the old advertising. Keep every trial
+  behind a debug flag and record the exact bytes, interval, duration, state and result.
+- Do not change Karoo settings, do not root/flash, and do not send data to a sleeping
+  camera outside the experiment.
+
 ## Battery and connection findings (Karoo 3 + Action 4)
 
 Before/after numbers are in [DJI_SUPPORT.md](DJI_SUPPORT.md#battery-use). Findings:
@@ -115,7 +177,8 @@ Before/after numbers are in [DJI_SUPPORT.md](DJI_SUPPORT.md#battery-use). Findin
 Custom mode names on Action 5 Pro / Osmo 360 (newer `1D/06` protocol) untested. Snapshot key `0x03`
 (`Q&A.md` §6: wake, capture, auto-sleep) is implemented in the protocol layer but not wired to the
 UI, as it needs phone wake. `sessionReady` is unused for DJI loss detection; there is no
-`probablyEmpty` guess for DJI.
+`probablyEmpty` guess for DJI. Wake from sleep is unresolved; see
+[Wake experiment (2026-11-16)](#wake-experiment-2026-11-16).
 
 ## Files
 

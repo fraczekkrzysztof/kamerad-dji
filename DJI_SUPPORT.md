@@ -19,7 +19,7 @@ and were verified on an Action 4; each statement is sourced in the two documents
 | Pair and connect | Scan for the camera (`0xFFF0` service or an Action/Osmo/DJI name), no Android bonding — pairing happens in the GATT session |
 | Record start/stop and photo | Shutter key report (`00/11`, key `0x01`): photo in photo mode, record otherwise |
 | Sleep | Camera power mode `00/1A` with `0x03` |
-| Wake | Camera's own button only — an app cannot send DJI's wake packet (see known issues) |
+| Wake | Camera's own button; app wake is unresolved — see the wake experiment in [DJI_KNOWN_ISSUES.md](DJI_KNOWN_ISSUES.md#wake-experiment-2026-11-16) |
 | Battery, mode, recording state | Status push `1D/02` |
 | Mode switch | QS key report (`00/11`, key `0x02`), which cycles the camera's own quick-switch modes (C1–C5); presses are queued and paced inside the camera's carousel window, the tiles keep their view stable during the series so rapid taps are not lost, an in-ride alert briefly shows the new mode, and the Mode tile flashes when the series ends |
 | Mode settings | Composed from `1D/02`, e.g. `4K60/RS+`, shown with the mode |
@@ -104,7 +104,7 @@ It records the whole session (handshake, battery, mode, key presses, sleep) and 
 
 ## Limitations
 
-- **Waking a sleeping camera from the phone is impossible on Android.** The camera only accepts DJI's wake advertisement from a public BLE own address, which needs the privileged `BLUETOOTH_PRIVILEGED` permission ([AOSP `AdvertisingSetParameters`](https://android.googlesource.com/platform/packages/modules/Bluetooth/+/refs/heads/main/framework/java/android/bluetooth/le/AdvertisingSetParameters.java)), and Android cannot force the advertising address to match the GATT connection. Sleep from the app works; wake is done with the camera's own button, after which the app reconnects automatically. Reports: [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24).
+- **Waking a sleeping camera from the phone is unresolved.** The old wake advertising never worked, and a link drop + reconnect does not wake it either (2026-11-16). The common explanation — the camera requires a public BLE own address — is a hypothesis from [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24), not a confirmed cause. On the Karoo 3 (Android 12, `user` build) an app cannot choose the advertising own address, use directed/high-duty advertising, or obtain `BLUETOOTH_PRIVILEGED`; Android's minimum interval is 100 ms. Sleep from the app works; wake is done with the camera's own button, after which the app reconnects automatically. See the wake experiment in [DJI_KNOWN_ISSUES.md](DJI_KNOWN_ISSUES.md#wake-experiment-2026-11-16).
 - **Custom mode names** ("Wide", "Zwolnione tempo") are not available on Osmo Action 4: the camera does not send `1D/06`, which carries the name. The app shows `C1`–`C5` plus settings instead; cameras that send `1D/06` show their names.
 - Mode switching goes through the camera's quick-switch list, so the order is the one configured on the camera. While the camera's QS carousel is open, a switch only scrolls it.
 - **The lens/FOV** (Wide, Ultra Wide, …) cannot be shown: the status field meant for it (`1D/02` offset 7) is reserved and stays `0x00` on an Action 4, also when modes are switched with QS.

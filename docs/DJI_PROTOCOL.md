@@ -170,11 +170,15 @@ stored address backwards into `adv_data[5+i] = remote_bda[5-i]`. The packet on a
 `0A` = AD length, `FF` = manufacturer data, `4B57` = company id, `0x50` = `'P'`. The six bytes after
 `0x50` are the camera's MAC in reverse order (e.g. camera `04:A8:5A:B3:DE:68` → `68 DE B3 5A A8 04`).
 
-Kamerad does **not** send this. Android cannot advertise from a public own address without
-`BLUETOOTH_PRIVILEGED` (`AdvertisingSetParameters.setOwnAddressType` is `@SystemApi`, own-address
-default is device privacy settings), and the minimum advertising interval is 100 ms
-(`INTERVAL_MIN = 160`) against the remote's 20 ms. Details: [DJI_KNOWN_ISSUES.md](../DJI_KNOWN_ISSUES.md)
-and [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24).
+Kamerad does **not** send this in the release; the old wake advertising never worked, and a
+link drop + reconnect does not wake the camera either (2026-11-16). Android 12 on the Karoo 3
+offers no way to choose the advertising own address or use directed/high-duty advertising:
+its `AdvertisingSetParameters` has no `setOwnAddressType` or `setDirected` (those are newer
+AOSP `@SystemApi` additions), and `BLUETOOTH_PRIVILEGED` cannot be granted to an app. The
+minimum advertising interval is 100 ms (`INTERVAL_MIN = 160`) against the remote's 20 ms.
+Wake is unresolved; the current app uses the camera's own button and then reconnects. Details
+and the paused experiment:
+[DJI_KNOWN_ISSUES.md](../DJI_KNOWN_ISSUES.md#wake-experiment-2026-11-16).
 
 The prerequisites for wake are in `Q&A.md` §2: the remote must have connected to the camera recently
 and the camera must have been asleep for no more than 30 minutes.
