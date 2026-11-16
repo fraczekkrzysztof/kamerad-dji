@@ -1,7 +1,6 @@
 package at.tellioglu.kamerad.gopro
 
 import android.Manifest
-import android.bluetooth.BluetoothGattCharacteristic
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -24,24 +23,18 @@ import at.tellioglu.kamerad.camera.PairedCamera
 import at.tellioglu.kamerad.camera.bluetoothStateChanges
 import at.tellioglu.kamerad.camera.bluetoothStateName
 import at.tellioglu.kamerad.camera.listenForCamera
-import at.tellioglu.kamerad.dji.DjiRSdk
-import at.tellioglu.kamerad.dji.DjiUuids
-import at.tellioglu.kamerad.dji.RSdkFrame
-import at.tellioglu.kamerad.dji.RSdkLink
+import at.tellioglu.kamerad.dji.DjiSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -85,16 +78,6 @@ object GoProController {
     private const val KEY_PRESET = "preset"
     private const val DEFAULT_IDLE_MINUTES = 5
 
-    /** Name the DJI camera remembers Kamerad under (shown on its screen as the pairing token). */
-    private const val DJI_PAIRING_ID = "kamerad"
-
-    /** Identity Kamerad presents to the camera as a DJI remote controller (R SDK protocol). */
-    private const val DJI_REMOTE_DEVICE_ID = 0x4B4D5244 // "KMRD"
-    private val DJI_REMOTE_MAC = byteArrayOf(0x02, 0x00, 0x00, 0x00, 0x00, 0x01)
-
-    private const val PRESS = 0
-    private const val RELEASE = 1
-
     /** A camera that vanishes while its battery was at or below this level has probably run out of battery. */
     private const val EMPTY_BATTERY_THRESHOLD = 10
     private val LINGER = 2.minutes
@@ -118,12 +101,6 @@ object GoProController {
      * shorter window; [MODE_SWITCH_SETTLE] stays the upper bound.
      */
     private val QS_CAROUSEL_INTERVAL = 1.seconds
-
-    /**
-     * Status pushes arrive at about 1.5 Hz. A camera that powers itself off stops pushing but keeps
-     * the Bluetooth link, so a pause this long means it is off, not that a single frame was lost.
-     */
-    private val STATUS_SILENCE_TIMEOUT = 10.seconds
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var appContext: Context
@@ -151,26 +128,6 @@ object GoProController {
     @Volatile
     private var sessionReady = false
     private var connectLogged = false
-
-    private var lastDjiRecording: Boolean? = null
-    private var lastDjiMode: Int? = null
-    private var lastDjiUserMode: Int? = null
-    private var lastDjiLoggedBattery: Int? = null
-
-    /** The R SDK link of the current DJI session (null when not connected). */
-    @Volatile
-    private var djiRsdk: RSdkLink? = null
-
-    @Volatile
-    private var djiConnected = false
-
-    /** The camera was put to sleep: it keeps the link but must not be sent anything. */
-    @Volatile
-    private var djiSleeping = false
-
-    /** Device id the camera reported in its connection request; commands must carry it. */
-    @Volatile
-    private var djiDeviceId = 0
 
     private val _cameraModel = MutableStateFlow<String?>(null)
     val cameraModel: StateFlow<String?> = _cameraModel.asStateFlow()
@@ -217,9 +174,6 @@ object GoProController {
     private val qsRequests = Channel<Unit>(Channel.UNLIMITED)
     private val qsPending = AtomicInteger(0)
 
-    /** One signal per status push, so the silence watchdog can wait instead of polling. */
-    private val djiStatusUpdates = Channel<Unit>(Channel.CONFLATED)
-
     /** A quick-switch series is running: tiles must not swap their view under the user's finger. */
     private val _qsActive = MutableStateFlow(false)
     val qsActive: StateFlow<Boolean> = _qsActive.asStateFlow()
@@ -239,11 +193,22 @@ object GoProController {
     private val _screenOn = MutableStateFlow(true)
     private val screenOn: StateFlow<Boolean> = _screenOn.asStateFlow()
 
+    /** Somebody is looking at the camera: a tile or the app is visible and the display is on. */
+    private val watching = combine(users.map { it > 0 }, screenOn) { consumers, screen -> consumers && screen }
+        .distinctUntilChanged()
+
     @Volatile
     private var currentSession: CameraSession? = null
 
+    /** DJI keeps its parsed mode/recording state across reconnects, so one session object is reused. */
+    private val djiSession by lazy { DjiSession(sessionHost) }
+
     private val sessionHost = object : CameraSessionHost {
         override val state: StateFlow<CameraState> get() = _state
+
+        override val watching: Flow<Boolean> get() = GoProController.watching
+
+        override val switchedOff: StateFlow<Boolean> get() = GoProController.switchedOff
 
         override fun setState(state: CameraState) {
             _state.value = state
@@ -255,10 +220,16 @@ object GoProController {
 
         override fun event(message: String) = GoProController.event(message)
 
+        override fun notice(title: String, detail: String?, isError: Boolean, durationMs: Long?) {
+            _notices.tryEmit(Notice(title, detail, isError, durationMs))
+        }
+
         override fun rememberBattery(percent: Int) {
             if (lastBattery != percent) prefs.edit().putInt(KEY_LAST_BATTERY, percent).apply()
             lastBattery = percent
         }
+
+        override fun lastBattery(): Int? = GoProController.lastBattery
 
         override fun rememberModel(model: String) {
             if (model == _cameraModel.value) return
@@ -279,6 +250,26 @@ object GoProController {
             if (prefs.getInt(KEY_PRESET, -1) == preset) return
             prefs.edit().putInt(KEY_PRESET, preset).apply()
             event("Camera preset: id 0x${Integer.toHexString(preset)}")
+        }
+
+        override fun captureModeChanged(name: String, detail: String?) {
+            if (qsActive.value || SystemClock.elapsedRealtime() - lastQsAt <= 2_000) {
+                _notices.tryEmit(Notice(name, detail, isError = false, durationMs = 1_200L))
+            }
+        }
+
+        override fun cameraOff(title: String, detail: String, stopReconnecting: Boolean) {
+            if (stopReconnecting) GoProController.setSwitchedOff(true)
+            _state.value = CameraState.Off(canWake = false)
+            _notices.tryEmit(Notice(title, detail, isError = true))
+        }
+
+        override fun cameraBackOn() {
+            _state.value = CameraState.Connected()
+        }
+
+        override fun clearSwitchedOff() {
+            GoProController.setSwitchedOff(false)
         }
     }
 
@@ -421,7 +412,7 @@ object GoProController {
     fun toggleRecording(announce: Boolean) = runAction("Toggling recording") { connected ->
         if (isDji()) {
             // The shutter button is a toggle for the camera: photo in photo mode, record otherwise
-            sendDjiShutter()
+            requireSession().shutter()
             if (announce && _state.value is CameraState.Connected) {
                 _notices.emit(Notice(if (connected.recording) "Stopping recording" else "Shutter", isError = false))
             }
@@ -463,7 +454,7 @@ object GoProController {
             try {
                 if (!isDji() || _state.value !is CameraState.Connected) continue
                 val before = _state.value as? CameraState.Connected
-                sendDjiKey(DjiRSdk.Key.QUICK_SWITCH, "DJI quick switch", pressRelease = true)
+                requireSession().cycleMode()
                 // Catch the reported mode change when it comes early, but don't sit out the full
                 // settle time: the next queued press has to keep the carousel open.
                 withTimeoutOrNull(minOf(MODE_SWITCH_SETTLE, QS_CAROUSEL_INTERVAL)) {
@@ -513,10 +504,10 @@ object GoProController {
         if (isDji()) {
             if ((_state.value as? CameraState.Connected)?.recording == true) {
                 event("Stopping the recording before switching off")
-                sendDjiShutter()
+                requireSession().shutter()
                 withTimeoutOrNull(8.seconds) { state.first { it is CameraState.Connected && !it.recording } }
             }
-            setDjiPower(off = true)
+            requireSession().sleep()
             // Stop connecting, which would wake the camera again
             setSwitchedOff(true)
             if (announce) _notices.emit(Notice("Camera switched off", detail, isError = false))
@@ -745,8 +736,10 @@ object GoProController {
             _state.value = CameraState.Searching
             val direct = attempt++ % 2 == 0
             val ble = GoProBle(appContext, camera.address, autoConnect = !direct)
+            val session = djiSession
+            currentSession = session
             try {
-                runDjiSession(ble, camera, linkTimeout = if (direct) DIRECT_CONNECT_TIMEOUT else BACKGROUND_CONNECT_WINDOW)
+                session.run(ble, linkTimeout = if (direct) DIRECT_CONNECT_TIMEOUT else BACKGROUND_CONNECT_WINDOW)
                 // A ready session that ended (the camera went away or slept): start over with a direct attempt
                 if (sessionReady) {
                     sessionReady = false
@@ -761,6 +754,7 @@ object GoProController {
             } catch (e: Exception) {
                 event("DJI session error: ${e.message}")
             } finally {
+                currentSession = null
                 ble.close()
             }
             if (switchedOff.value) continue
@@ -769,346 +763,7 @@ object GoProController {
         }
     }
 
-    private suspend fun runDjiSession(ble: GoProBle, camera: PairedCamera, linkTimeout: Duration) = coroutineScope {
-        event("Connecting to DJI Action (${camera.address})...")
-        val started = SystemClock.elapsedRealtime()
-        fun elapsed() = "${(SystemClock.elapsedRealtime() - started) / 1000.0} s"
-
-        val answered = ble.connect(linkTimeout, onLinkUp = {
-            _state.value = CameraState.Starting
-            event("DJI link up after ${elapsed()}")
-        })
-        if (!answered) {
-            event("DJI camera not answering within timeout")
-            return@coroutineScope
-        }
-
-        event("DJI services discovered after ${elapsed()}")
-
-        try {
-            ble.requestMtu(247)
-            event("DJI MTU ${ble.mtu}")
-        } catch (e: Exception) {
-            event("DJI MTU request failed: ${e.message}")
-        }
-
-        val link = RSdkLink(
-            send = { bytes -> ble.write(DjiUuids.COMMAND_WRITE, bytes, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) },
-            log = { event(it) },
-        )
-        djiRsdk = link
-        djiConnected = false
-        djiSleeping = false
-
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            ble.notifications.collect { (uuid, data) -> link.onNotification(uuid, data) }
-        }
-
-        try {
-            ble.enableNotifications(DjiUuids.PAIRING_AND_TELEMETRY)
-            event("DJI notifications enabled on 0xFFF4")
-        } catch (e: Exception) {
-            event("DJI failed subscribing to 0xFFF4: ${e.message}")
-        }
-        try {
-            ble.enableNotifications(DjiUuids.COMMAND_WRITE)
-        } catch (_: Exception) {
-            // notifications may only be available on 0xFFF4
-        }
-
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            for (frame in link.incoming) {
-                when {
-                    frame.cmdSet == DjiRSdk.CmdSet.GENERAL &&
-                        frame.cmdId == DjiRSdk.CmdId.CONNECTION_REQUEST &&
-                        frame.payload.size >= 29 -> onDjiConnectionRequest(link, frame)
-                    frame.cmdSet == DjiRSdk.CmdSet.CAMERA && frame.cmdId == DjiRSdk.CmdId.STATUS_PUSH ->
-                        onDjiRSdkStatus(frame.payload)
-                    frame.cmdSet == DjiRSdk.CmdSet.CAMERA && frame.cmdId == DjiRSdk.CmdId.STATUS_PUSH_V2 ->
-                        onDjiModeInfo(frame.payload)
-                }
-            }
-        }
-
-        delay(200)
-        val verify = kotlin.random.Random.nextInt(0x10000) and 0xFFFF
-        link.send(
-            DjiRSdk.CmdSet.GENERAL,
-            DjiRSdk.CmdId.CONNECTION_REQUEST,
-            DjiRSdk.connectionRequest(DJI_REMOTE_DEVICE_ID, DJI_REMOTE_MAC, verifyMode = 0, verifyData = verify),
-            DjiRSdk.CmdType.WAIT_RESULT,
-        )
-        event("DJI RSDK connection request sent (code 0x%04X)".format(verify))
-
-        val connected = withTimeoutOrNull(30.seconds) {
-            while (!djiConnected) delay(200)
-            true
-        } ?: false
-        if (!connected) event("DJI RSDK not connected within 30 s")
-
-        if (_state.value !is CameraState.Connected) {
-            _state.value = CameraState.Connected(recording = false, batteryPercent = lastBattery, captureMode = lastDjiMode)
-        }
-        sessionReady = true
-        event("DJI Action ready after ${elapsed()}")
-
-        val watching = combine(users.map { it > 0 }, screenOn) { consumers, screen -> consumers && screen }
-            .distinctUntilChanged()
-
-        // The camera pushes its status at 2 Hz (fixed). Pause it while nobody is looking: no tile /
-        // no app, or the display is off. Resubscribing makes the camera push the current status at
-        // once, so the tiles are up to date when they come back.
-        launch {
-            watching.collect { watchingNow ->
-                if (!djiConnected || djiSleeping || switchedOff.value) return@collect
-                link.send(
-                    DjiRSdk.CmdSet.CAMERA,
-                    DjiRSdk.CmdId.STATUS_SUBSCRIPTION,
-                    DjiRSdk.statusSubscription(
-                        pushMode = if (watchingNow) DjiRSdk.PushMode.PERIODIC_AND_CHANGE else DjiRSdk.PushMode.OFF,
-                    ),
-                    DjiRSdk.CmdType.WAIT_RESULT,
-                )
-            }
-        }
-
-        // A camera that powers itself off stops pushing status while the Bluetooth link stays up, so
-        // without this the tiles would keep showing it as Connected until a command goes unanswered.
-        // Only the subscription being on proves silence, and the watchdog sends nothing: a camera
-        // that is off must not be woken with commands.
-        launch {
-            watching.collectLatest { watchingNow ->
-                if (!watchingNow || !djiConnected || djiSleeping || switchedOff.value) return@collectLatest
-                // A signal left over from before the pause would hide the first timeout
-                while (djiStatusUpdates.tryReceive().isSuccess) { }
-                while (true) {
-                    val status = withTimeoutOrNull(STATUS_SILENCE_TIMEOUT) { djiStatusUpdates.receive() }
-                    if (status != null) continue
-                    if (djiSleeping || switchedOff.value) return@collectLatest
-                    if (_state.value is CameraState.Connected) noteDjiSilent()
-                }
-            }
-        }
-
-        // Asleep (switched off from Kamerad): the Bluetooth link stays up, but the camera must not be
-        // sent anything. It can only be woken with its own button (an app cannot send the wake packet
-        // from a public address); switching it on drops the link, and the loop reconnects.
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            switchedOff.collect { off ->
-                if (off) {
-                    _state.value = CameraState.Off(canWake = false)
-                    event("DJI asleep, keeping the link")
-                }
-            }
-        }
-        ble.disconnected.await()
-        if (switchedOff.value) {
-            // The camera was switched on with its button: it drops the link when it wakes
-            event("DJI link gone while asleep (camera switched on?)")
-            setSwitchedOff(false)
-        }
-
-        event("DJI disconnected (${describeDisconnect(ble.disconnectStatus)})")
-        djiRsdk = null
-        djiConnected = false
-        djiSleeping = false
-        coroutineContext.cancelChildren()
-    }
-
-    /** Handles the camera's connection request (`00/19`, verify_mode 2) that completes the handshake. */
-    private suspend fun onDjiConnectionRequest(link: RSdkLink, frame: RSdkFrame) {
-        val cameraDeviceId = DjiRSdk.readIntLE(frame.payload, 0)
-        val verifyMode = frame.payload[26].toInt() and 0xFF
-        val result = (frame.payload[27].toInt() and 0xFF) or ((frame.payload[28].toInt() and 0xFF) shl 8)
-        event("DJI RSDK camera 0x%08X, verify_mode=%d, result=%d".format(cameraDeviceId, verifyMode, result))
-        if (verifyMode != 2) return
-        djiDeviceId = cameraDeviceId
-        if (result != 0) {
-            event("DJI RSDK connection rejected by the camera")
-            return
-        }
-        link.respond(frame, DjiRSdk.connectionResponse(DJI_REMOTE_DEVICE_ID, retCode = 0, cameraNumber = 0))
-        djiConnected = true
-        event("DJI RSDK connected")
-        // The initial subscription is sent once the session is ready, and only while somebody is
-        // watching (see the subscription collector in runDjiSession).
-    }
-
-    /** Camera status push (`1D/02`): battery, capture mode and recording state. */
-    private fun onDjiRSdkStatus(payload: ByteArray) {
-        // Any status frame proves the camera is alive, even when this payload cannot be parsed
-        djiStatusUpdates.trySend(Unit)
-        val status = DjiRSdk.Status.parse(payload) ?: return
-        if (_state.value is CameraState.Off && !djiSleeping && !switchedOff.value) {
-            // A status frame after the silence: the camera did not power off after all
-            event("DJI status is back: camera is on")
-            _state.value = CameraState.Connected()
-        }
-        if (status.battery in 0..100) {
-            if (lastBattery != status.battery) prefs.edit().putInt(KEY_LAST_BATTERY, status.battery).apply()
-            lastBattery = status.battery
-            val logged = lastDjiLoggedBattery
-            if (logged == null || status.battery != logged && (status.battery <= 20 || kotlin.math.abs(status.battery - logged) >= 10)) {
-                lastDjiLoggedBattery = status.battery
-                event("DJI battery: ${status.battery}%")
-            }
-        }
-        if (status.mode != lastDjiMode || status.userMode != lastDjiUserMode) {
-            lastDjiMode = status.mode
-            lastDjiUserMode = status.userMode
-            val custom = if (status.userMode in 1..5) ", custom mode ${status.userMode}" else ""
-            event("DJI capture mode: ${DjiRSdk.Status.modeName(status.mode)}$custom")
-            if (qsActive.value || SystemClock.elapsedRealtime() - lastQsAt <= 2_000) {
-                val name = if (status.userMode in 1..5) {
-                    "C${status.userMode}"
-                } else {
-                    DjiRSdk.Status.modeName(status.mode)
-                }
-                val detail = DjiRSdk.Status.settingsText(status.mode, status.resolution, status.fps, status.eis)
-                _notices.tryEmit(Notice(name, detail, isError = false, durationMs = 1_200L))
-            }
-        }
-        val recording = status.recording
-        if (recording != lastDjiRecording) {
-            lastDjiRecording = recording
-            event("DJI reports: ${if (recording) "recording" else "not recording"}")
-        }
-        val busy = status.status == DjiRSdk.Status.PRE_RECORDING
-        _state.update { current ->
-            if (current !is CameraState.Connected) return@update current
-            current.copy(
-                recording = recording,
-                busy = busy,
-                batteryPercent = if (status.battery in 0..100) status.battery else current.batteryPercent,
-                captureMode = status.mode,
-                userMode = status.userMode,
-                captureSettings = DjiRSdk.Status.settingsText(status.mode, status.resolution, status.fps, status.eis),
-                // The old name/settings belong to the previous mode until a new 1D/06 arrives
-                captureModeName = if (status.mode == current.captureMode && status.userMode == current.userMode) {
-                    current.captureModeName
-                } else {
-                    null
-                },
-                captureModeParams = if (status.mode == current.captureMode && status.userMode == current.userMode) {
-                    current.captureModeParams
-                } else {
-                    null
-                },
-                recordingSince = when {
-                    !recording -> null
-                    status.recordSeconds in 1..86400 -> SystemClock.elapsedRealtime() - status.recordSeconds * 1000L
-                    else -> current.recordingSince ?: SystemClock.elapsedRealtime()
-                },
-            )
-        }
-    }
-
-    /** The mode's own name and shooting settings (`1D/06`), e.g. a custom mode and "4K60/RS+". */
-    private fun onDjiModeInfo(payload: ByteArray) {
-        val info = DjiRSdk.ModeInfo.parse(payload) ?: return
-        event("DJI mode info: ${info.name ?: "?"} / ${info.params ?: "?"}")
-        _state.update { current ->
-            if (current is CameraState.Connected) {
-                current.copy(captureModeName = info.name, captureModeParams = info.params)
-            } else {
-                current
-            }
-        }
-    }
-
     private fun isDji() = _pairedCamera.value?.brand == CameraBrand.DJI
-
-    /** Short press of the camera's shutter button: starts/stops recording or takes a photo. */
-    private suspend fun sendDjiShutter(snapshot: Boolean = false) {
-        sendDjiKey(
-            if (snapshot) DjiRSdk.Key.SNAPSHOT else DjiRSdk.Key.RECORD,
-            if (snapshot) "DJI snapshot press" else "DJI shutter press",
-        )
-    }
-
-    /**
-     * Reports a button press; false when the camera did not answer (asleep).
-     * @param pressRelease send a physical press and release instead of a single short-press event
-     *   (the camera's QS button only reacts to the former)
-     */
-    private suspend fun sendDjiKey(key: Int, what: String, pressRelease: Boolean = false): Boolean {
-        val link = djiRsdk ?: throw IllegalStateException("DJI link not ready")
-        if (!djiConnected) throw IllegalStateException("DJI not connected")
-        event(what)
-        if (pressRelease) {
-            val press = link.request(
-                DjiRSdk.CmdSet.GENERAL,
-                DjiRSdk.CmdId.KEY_REPORT,
-                DjiRSdk.keyReport(key, DjiRSdk.KeyReportMode.PRESS_RELEASE, PRESS),
-                timeout = 3.seconds,
-            )
-            delay(80)
-            val release = link.request(
-                DjiRSdk.CmdSet.GENERAL,
-                DjiRSdk.CmdId.KEY_REPORT,
-                DjiRSdk.keyReport(key, DjiRSdk.KeyReportMode.PRESS_RELEASE, RELEASE),
-                timeout = 3.seconds,
-            )
-            if (press == null || release == null) {
-                noteDjiAsleep()
-                return false
-            }
-            return true
-        }
-        val answer = link.request(
-            DjiRSdk.CmdSet.GENERAL,
-            DjiRSdk.CmdId.KEY_REPORT,
-            DjiRSdk.keyReport(key),
-            timeout = 3.seconds,
-        )
-        if (answer == null) {
-            noteDjiAsleep()
-            return false
-        }
-        return true
-    }
-
-    /**
-     * A sleeping camera keeps the Bluetooth link but answers nothing, so a command that gets no reply
-     * means it fell asleep on its own. It can only be woken with its own button (Android cannot send
-     * DJI's wake packet), so say so instead of silently doing nothing.
-     */
-    private fun noteDjiAsleep() {
-        event("DJI camera does not answer (asleep)")
-        djiSleeping = true
-        setSwitchedOff(true)
-        _state.value = CameraState.Off(canWake = false)
-        _notices.tryEmit(Notice("Camera is asleep", "Switch it on with its button", isError = true))
-    }
-
-    /**
-     * The camera stopped pushing status while the subscription is active: it powered itself off and
-     * kept the Bluetooth link. Show it as off without sending anything, so the UI does not stay on
-     * the last status. A later status frame brings it back if this was only a pause.
-     */
-    private fun noteDjiSilent() {
-        event("DJI status silent for ${STATUS_SILENCE_TIMEOUT.inWholeSeconds} s: camera is off")
-        _state.value = CameraState.Off(canWake = false)
-        _notices.tryEmit(Notice("Camera is off", "Switch it on with its button", isError = true))
-    }
-
-    private suspend fun setDjiPower(off: Boolean) {
-        val link = djiRsdk ?: throw IllegalStateException("DJI link not ready")
-        if (!djiConnected) throw IllegalStateException("DJI not connected")
-        event(if (off) "DJI sleep" else "DJI normal power")
-        if (off) djiSleeping = true
-        try {
-            link.send(
-                DjiRSdk.CmdSet.GENERAL,
-                DjiRSdk.CmdId.POWER_MODE,
-                DjiRSdk.powerMode(if (off) DjiRSdk.PowerMode.SLEEP else DjiRSdk.PowerMode.NORMAL),
-                DjiRSdk.CmdType.WAIT_RESULT,
-            )
-        } catch (e: Exception) {
-            if (off) djiSleeping = false
-            throw e
-        }
-    }
 
     private var lastAdvertisingHeard: Boolean? = null
 
@@ -1132,16 +787,6 @@ object GoProController {
             if (rssi != null) "Camera is advertising ($rssi dBm) but does not accept the connection"
             else "Camera not heard advertising for ${ADVERTISING_LISTEN.inWholeSeconds} s: out of range or not advertising",
         )
-    }
-
-    private fun describeDisconnect(status: Int?): String = when (status) {
-        null -> "closed by Kamerad"
-        8 -> "status 8: link timed out, weak signal or out of range"
-        19 -> "status 19: ended by the camera"
-        22 -> "status 22: ended by the Karoo"
-        62 -> "status 62: link could not be set up"
-        133 -> "status 133: Bluetooth error"
-        else -> "status $status"
     }
 
     /** Logs to logcat and to the event history that can be read later (see [EventLog]). */

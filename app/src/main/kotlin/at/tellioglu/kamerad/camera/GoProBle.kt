@@ -174,7 +174,7 @@ suspend fun bondWithCamera(context: Context, address: String) {
  * @param autoConnect false: a direct connection attempt, which is quick when the camera is advertising but
  *   gives up; true: Android's background connection, which waits patiently but can take much longer
  */
-class GoProBle(private val context: Context, address: String, private val autoConnect: Boolean = true) {
+class GoProBle(private val context: Context, val address: String, private val autoConnect: Boolean = true) {
     private val device = context.bluetoothAdapter().getRemoteDevice(address)
     private var gatt: BluetoothGatt? = null
     private val opMutex = Mutex()
