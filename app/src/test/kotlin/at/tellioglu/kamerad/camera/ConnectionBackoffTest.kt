@@ -1,4 +1,4 @@
-package at.tellioglu.kamerad.gopro
+package at.tellioglu.kamerad.camera
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

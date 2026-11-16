@@ -1,4 +1,4 @@
-package at.tellioglu.kamerad.gopro
+package at.tellioglu.kamerad.camera
 
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds

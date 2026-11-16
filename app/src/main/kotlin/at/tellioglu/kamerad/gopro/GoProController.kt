@@ -17,6 +17,7 @@ import at.tellioglu.kamerad.camera.CameraNotAnsweringException
 import at.tellioglu.kamerad.camera.CameraSession
 import at.tellioglu.kamerad.camera.CameraSessionHost
 import at.tellioglu.kamerad.camera.CameraState
+import at.tellioglu.kamerad.camera.ConnectionBackoff
 import at.tellioglu.kamerad.camera.EventLog
 import at.tellioglu.kamerad.camera.GoProBle
 import at.tellioglu.kamerad.camera.PairedCamera
@@ -57,7 +58,11 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Owns the BLE connection to the paired camera.
+ * Facade between the tiles/app and the camera protocols.
+ *
+ * Owns the connection policy (leases, retries, backoff, linger), the UI-facing state,
+ * preferences and notices. The protocol itself lives in [GoProSession] and
+ * [at.tellioglu.kamerad.dji.DjiSession] behind [CameraSession].
  *
  * The camera is only connected (and kept awake) while someone holds a lease via [acquire]:
  * a visible data field, the open app, or a pending button press. After the last lease is
