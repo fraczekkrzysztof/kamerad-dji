@@ -1,8 +1,8 @@
-# DJI R SDK protocol — implementation reference
+# DJI R SDK protocol — Kamerad implementation reference
 
-Wire-level reference for the DJI support in Kamerad (Osmo Action 4 tested). Read this together with
-[DJI_KNOWN_ISSUES.md](../DJI_KNOWN_ISSUES.md), which explains **why** things are done this way and
-lists what not to retry.
+Wire-level reference for the DJI Osmo Action support in Kamerad (Osmo Action 4 tested). Read this
+together with [FINDINGS.md](FINDINGS.md), which explains **why** things are done this way and lists
+what not to retry.
 
 Every statement below is either quoted from the official demo's documentation/code (links in
 [Sources](#sources)) or was observed on the camera. Statements that come from our own tests say so.
@@ -33,7 +33,7 @@ Other sources:
 - `BLUETOOTH_PRIVILEGED` (signature|privileged): [Android manifest permissions](https://developer.android.com/reference/android/Manifest.permission#BLUETOOTH_PRIVILEGED)
 - Our own evidence: the event log on the Karoo,
   `/sdcard/Android/data/at.tellioglu.kamerad/files/kamerad-events.txt`, and the commits listed in
-  [DJI_KNOWN_ISSUES.md](../DJI_KNOWN_ISSUES.md)
+  [FINDINGS.md](FINDINGS.md)
 
 ## Transport
 
@@ -113,7 +113,7 @@ because the camera only switched modes that way. Taps are queued and paced insid
 carousel window: the carousel closes before the old 2 s settle, so a queued press follows after about
 1 s (the mode report is still awaited up to `MODE_SWITCH_SETTLE`). Keep the queue: a single press only
 opens the carousel and does not change the mode (observed on the camera; see
-`DJI_KNOWN_ISSUES.md`).
+`docs/FINDINGS.md`).
 
 ### Status push (`1D/02`) offsets
 
@@ -171,14 +171,14 @@ stored address backwards into `adv_data[5+i] = remote_bda[5-i]`. The packet on a
 `0x50` are the camera's MAC in reverse order (e.g. camera `04:A8:5A:B3:DE:68` → `68 DE B3 5A A8 04`).
 
 Kamerad does **not** send this in the release; the old wake advertising never worked, and a
-link drop + reconnect does not wake the camera either (2026-11-16). Android 12 on the Karoo 3
-offers no way to choose the advertising own address or use directed/high-duty advertising:
-its `AdvertisingSetParameters` has no `setOwnAddressType` or `setDirected` (those are newer
-AOSP `@SystemApi` additions), and `BLUETOOTH_PRIVILEGED` cannot be granted to an app. The
-minimum advertising interval is 100 ms (`INTERVAL_MIN = 160`) against the remote's 20 ms.
-Wake is unresolved; the current app uses the camera's own button and then reconnects. Details
-and the paused experiment:
-[DJI_KNOWN_ISSUES.md](../DJI_KNOWN_ISSUES.md#wake-experiment-2026-11-16).
+link drop + reconnect does not wake the camera either (2026-11-16). On our Karoo 3 (Android 12,
+`user` build) no working way was found to choose the advertising own address or use
+directed/high-duty advertising: its `AdvertisingSetParameters` has no `setOwnAddressType` or
+`setDirected` (those are newer AOSP `@SystemApi` additions), and `BLUETOOTH_PRIVILEGED` cannot be
+granted to an app. The minimum advertising interval is 100 ms (`INTERVAL_MIN = 160`) against the
+remote's 20 ms. Wake from the app is unresolved, not proven impossible; the current app uses the
+camera's own button and then reconnects. Details and the paused experiment:
+[FINDINGS.md](FINDINGS.md#wake-experiment-2026-11-16).
 
 The prerequisites for wake are in `Q&A.md` §2: the remote must have connected to the camera recently
 and the camera must have been asleep for no more than 30 minutes.
@@ -209,7 +209,7 @@ Sources: `getting_started_guide.md` §3, `connect_logic.c`, `Q&A.md` §2.
 - `dji/DjiRSdk.kt` — frame builder/parser, CRCs, command payloads, `Status`, `ModeInfo`
 - `dji/RSdkLink.kt` — sequence matching, `request`, `respond`, incoming frames
 - `dji/DjiSession.kt` — handshake, status subscription, shutter, QS, sleep, status-to-state mapping
-- `camera/CameraBle.kt` — GATT client (shared with GoPro)
+- `camera/CameraBle.kt` — GATT client and camera scan
 - `camera/CameraController.kt` — leases, connection loop, linger, state, notices
 - `test/.../DjiRSdkTest.kt` — CRC and official frame vectors
 - `test/.../DjiStatusMappingTest.kt` — `1D/02` status to `CameraState.Connected` mapping

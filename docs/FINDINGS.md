@@ -1,8 +1,8 @@
 # DJI Osmo Action — findings and open issues
 
 Decisions, evidence and things not to retry. Wire-level details (frames, CRCs, offsets) and the full
-source list are in [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md); usage and limitations are in
-[DJI_SUPPORT.md](DJI_SUPPORT.md).
+source list are in [PROTOCOL.md](PROTOCOL.md); usage and limitations are in
+[SUPPORT.md](../SUPPORT.md).
 
 Tested on an Osmo Action 4 with a Hammerhead Karoo 3. Each finding is either quoted from DJI's
 official demo documentation/code (links below) or was observed on the camera, in which case the
@@ -20,7 +20,7 @@ Sources used below:
 - Wake-up reports: [issue #24](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo/issues/24)
 - Android: [`AdvertisingSetParameters` (AOSP)](https://android.googlesource.com/platform/packages/modules/Bluetooth/+/refs/heads/main/framework/java/android/bluetooth/le/AdvertisingSetParameters.java),
   [`BLUETOOTH_PRIVILEGED`](https://developer.android.com/reference/android/Manifest.permission#BLUETOOTH_PRIVILEGED)
-- The rest of the demo sources are listed in [docs/DJI_PROTOCOL.md](docs/DJI_PROTOCOL.md#sources).
+- The rest of the demo sources are listed in [PROTOCOL.md](PROTOCOL.md#sources).
 
 ## Do not retry without new evidence (already investigated)
 
@@ -159,7 +159,7 @@ reconnect) stays unchanged.
 
 ## Battery and connection findings (Karoo 3 + Action 4)
 
-Before/after numbers are in [DJI_SUPPORT.md](DJI_SUPPORT.md#battery-use). Findings:
+Before/after numbers are in [SUPPORT.md](../SUPPORT.md#battery-use). Findings:
 
 - The camera pushes `1D/02` at about **1.5 Hz**, not the documented 2 Hz. `push_freq` is fixed;
   only `push_mode` on/off can be used.

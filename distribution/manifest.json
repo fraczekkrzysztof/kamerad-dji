@@ -1,11 +1,11 @@
 {
   "label": "Kamerad",
   "packageName": "at.tellioglu.kamerad",
-  "iconUrl": "https://tellioglu.at/kamerad/kamerad.png",
-  "latestApkUrl": "https://tellioglu.at/kamerad/kamerad.apk",
-  "latestVersion": "1.2.28",
-  "latestVersionCode": 33,
-  "developer": "Horst Tellioglu",
-  "description": "Control your action camera (e.g. GoPro Hero) from your Karoo.\n\nGoPro and HERO are trademarks of GoPro, Inc. Kamerad is not affiliated with or endorsed by GoPro or Hammerhead.",
-  "releaseNotes": "The camera keeps its mode now also on a HERO8: after you switch it on again and reconnect, it goes back to photo, time-lapse or whatever mode it was in before."
+  "iconUrl": "https://raw.githubusercontent.com/fraczekkrzysztof/kamerad-dji/dji-support/logo/kamerad-logo-256.png",
+  "latestApkUrl": "https://github.com/fraczekkrzysztof/kamerad-dji/releases/latest/download/kamerad.apk",
+  "latestVersion": "2.0.0",
+  "latestVersionCode": 34,
+  "developer": "Krzysztof Fraczek (fork of Kamerad by Horst Tellioglu)",
+  "description": "Control a DJI Osmo Action from your Karoo.\n\nDJI and Osmo are trademarks of SZ DJI Technology Co., Ltd. This fork is not affiliated with or endorsed by DJI or Hammerhead.",
+  "releaseNotes": "DJI Osmo Action only: this fork removes GoPro support. Record start/stop, sleep, status and battery, quick-switch mode tile, connection backoff and battery optimisation. Tested on a Karoo 3 with an Osmo Action 4. Waking a sleeping camera from the app is unresolved: switch it on with its own button and Kamerad reconnects."
 }
