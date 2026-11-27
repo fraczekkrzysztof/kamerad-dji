@@ -19,7 +19,7 @@ Tiles for your data pages:
 |---|---|
 | **Camera Record** | Tap to start recording. Tap twice to stop. Shows the recording time. |
 | **Camera Battery** | Shows the camera's battery level. |
-| **Camera On/Off** | Tap to reconnect or switch the camera off. Tap twice to switch it off. |
+| **Camera On/Off** | Tap to reconnect after switching the camera on. Tap twice to switch it off. |
 | **Camera Mode** | Shows the camera's current mode (e.g. `C2 · 4K60/RS+`). Tap to move to the next of the camera's own quick-switch modes. |
 
 There is also an action, **Camera start/stop recording**, for buttons that can start extension actions.
