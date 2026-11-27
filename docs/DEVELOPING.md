@@ -31,7 +31,14 @@ If several devices are connected, pick the Karoo with `ANDROID_SERIAL=<serial> .
 ### Replacing the old app on the Karoo
 
 The fork's application id is new, so Android does not replace the old `at.tellioglu.kamerad` install.
-Remove it first, otherwise two apps claim the same Karoo extension id:
+Remove it first, otherwise two apps claim the same Karoo extension id. With the Karoo connected:
+
+```bash
+./scripts/install-karoo.sh
+```
+
+The script asks before uninstalling the old app, installs `distribution/kamerad.apk` and opens the
+app. The equivalent manual commands are:
 
 ```bash
 adb uninstall at.tellioglu.kamerad
