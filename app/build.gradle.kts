@@ -12,7 +12,7 @@ android {
         applicationId = "com.fraczekkrzysztof.kamerad"
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
+        versionCode = 34
         versionName = "1.0.0"
     }
 

@@ -24,7 +24,7 @@ First release of the DJI-only fork.
 - The application id is now `com.fraczekkrzysztof.kamerad`; this is a separate install from upstream
   Kamerad and starts with empty settings, so pair the camera again.
 - Documentation is now DJI-only: `SUPPORT.md`, `docs/PROTOCOL.md`, `docs/FINDINGS.md`.
-- Versioning starts at `1.0.0` / `versionCode 1`.
+- Versioning starts at `1.0.0` / `versionCode 34`.
 
 ### Removed
 
