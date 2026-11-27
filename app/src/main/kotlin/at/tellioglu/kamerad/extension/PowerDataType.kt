@@ -14,12 +14,8 @@ class PowerDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) 
     override fun model(state: CameraState, pending: TapConfirmation.Pending?, compact: Boolean): TileModel = TileModel.unavailable(state)
         ?: when (state) {
             is CameraState.Off ->
-                if (state.canWake) {
-                    TileModel("OFF", "Tap to switch on", TileModel.UNAVAILABLE, icon = TileIcon.Switch(on = false))
-                } else {
-                    // e.g. HERO8: doesn't wake up over Bluetooth; a tap reconnects once it's switched on
-                    TileModel("OFF", if (compact) "Use camera button" else "Use camera button, then tap", TileModel.UNAVAILABLE, icon = TileIcon.Switch(on = false))
-                }
+                // The camera is woken with its own button; a tap reconnects once it is switched on
+                TileModel("OFF", if (compact) "Use camera button" else "Use camera button, then tap", TileModel.UNAVAILABLE, icon = TileIcon.Switch(on = false))
             is CameraState.Connected -> when {
                 // Until the camera is off
                 pending?.kind == TapConfirmation.Kind.SWITCH_OFF && pending.confirmed ->

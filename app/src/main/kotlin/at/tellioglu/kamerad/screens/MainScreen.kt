@@ -1,7 +1,6 @@
 package at.tellioglu.kamerad.screens
 
 import android.os.SystemClock
-import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,21 +36,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import at.tellioglu.kamerad.BuildConfig
 import at.tellioglu.kamerad.dji.DjiRSdk
-import at.tellioglu.kamerad.camera.CameraBrand
 import at.tellioglu.kamerad.camera.CameraState
 import at.tellioglu.kamerad.camera.EventLog
 import at.tellioglu.kamerad.camera.FoundCamera
 import at.tellioglu.kamerad.camera.CameraController
 import at.tellioglu.kamerad.camera.PairedCamera
-import at.tellioglu.kamerad.camera.bondWithCamera
 import at.tellioglu.kamerad.camera.scanForCameras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.text.DateFormat
-import java.util.Date
 import kotlin.time.Duration.Companion.seconds
 
 @Composable
@@ -114,10 +109,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
         message = "Pairing with ${camera.name}…"
         scope.launch {
             try {
-                if (camera.brand == CameraBrand.GOPRO) {
-                    bondWithCamera(context, camera.address)
-                }
-                CameraController.setPairedCamera(PairedCamera(camera.address, camera.name, camera.brand))
+                CameraController.setPairedCamera(PairedCamera(camera.address, camera.name))
                 found.clear()
                 showPairing = false
                 // The screen now shows the camera and its status; no extra confirmation needed
@@ -165,10 +157,8 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
 
         val camera = paired
         if (camera != null) {
-            val model by CameraController.cameraModel.collectAsState()
-            Text("Camera: ${camera.name}" + (model?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.titleMedium)
-            val empty by CameraController.probablyEmpty.collectAsState()
-            Text(statusText(state, now, empty))
+            Text("Camera: ${camera.name}", style = MaterialTheme.typography.titleMedium)
+            Text(statusText(state, now))
             val connected = state as? CameraState.Connected
             Button(
                 onClick = { CameraController.toggleRecording(announce = false) },
@@ -187,25 +177,23 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
                 Text(
                     when {
                         connected != null -> "Switch camera off"
-                        (state as? CameraState.Off)?.canWake == false -> "Reconnect"
+                        state is CameraState.Off -> "Reconnect"
                         else -> "Switch camera on"
                     },
                 )
             }
-            if (camera.brand == CameraBrand.DJI) {
-                OutlinedButton(
-                    onClick = { CameraController.cycleCaptureMode(announce = true) },
-                    // The camera refuses a mode change while recording
-                    enabled = connected != null && !connected.recording,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    val name = connected?.captureModeName
-                        ?: connected?.userMode?.takeIf { it in 1..5 }?.let { "C$it" }
-                        ?: connected?.captureMode?.let { DjiRSdk.Status.modeName(it) }
-                        ?: "—"
-                    val params = (connected?.captureModeParams ?: connected?.captureSettings)?.let { " · $it" } ?: ""
-                    Text("Mode: $name$params · tap to switch")
-                }
+            OutlinedButton(
+                onClick = { CameraController.cycleCaptureMode() },
+                // The camera refuses a mode change while recording
+                enabled = connected != null && !connected.recording,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val name = connected?.captureModeName
+                    ?: connected?.userMode?.takeIf { it in 1..5 }?.let { "C$it" }
+                    ?: connected?.captureMode?.let { DjiRSdk.Status.modeName(it) }
+                    ?: "—"
+                val params = (connected?.captureModeParams ?: connected?.captureSettings)?.let { " · $it" } ?: ""
+                Text("Mode: $name$params · tap to switch")
             }
             // Keep the rarely used camera management away from the everyday buttons
             Spacer(Modifier.height(24.dp))
@@ -227,8 +215,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
 
         Text(if (camera == null) "Pair a camera" else "Pair a different camera", style = MaterialTheme.typography.titleMedium)
         Text(
-            "• GoPro: Preferences → Wireless Connections → Connect Device → GoPro Quik App\n" +
-                "• DJI: Settings → Wireless Connection → Bluetooth Remote Controller\n" +
+            "On the camera: Settings → Wireless Connection → Bluetooth Remote Controller.\n" +
                 "Then search here and tap your camera.",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -247,7 +234,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
                         .padding(vertical = 12.dp),
                 ) {
                     Text(found.name, style = MaterialTheme.typography.bodyLarge)
-                    Text("${found.brand.name} • ${found.address}", style = MaterialTheme.typography.bodySmall)
+                    Text(found.address, style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider()
             }
@@ -281,9 +268,8 @@ private fun HelpScreen(onClose: () -> Unit) {
         Text("Help", style = MaterialTheme.typography.headlineMedium)
         HelpItem(
             "The tiles keep saying “Waiting…”",
-            "Waking a sleeping camera takes a few seconds: first “Waiting…”, then “Starting…”. " +
-                "If it stays at “Waiting…”, the GoPro Quik app on your phone may be connected to the camera: " +
-                "the GoPro talks to only one device at a time. Close Quik while you ride, or turn off Quik’s Bluetooth permission in your phone’s settings.",
+            "The camera is off, asleep or out of range. Switch it on with its own button: Kamerad reconnects by itself. " +
+                "If it still does not connect, check that the camera is in Bluetooth remote-control mode and not connected to another device.",
         )
         HelpItem(
             "How do I change or remove a Kamerad tile?",
@@ -302,16 +288,15 @@ private fun HelpScreen(onClose: () -> Unit) {
         HelpItem(
             "Why did the camera switch off?",
             "While a tile is on screen, Kamerad switches the camera off $idleOff, to save its battery. You can change this on the main screen. " +
-                "It never stops a recording. Tap REC or the switch to wake the camera again.",
+                "It never stops a recording. Switch the camera on with its own button, then tap Reconnect.",
         )
         HelpItem(
             "Does the camera keep its mode, e.g. photo?",
-            "Yes. When Kamerad wakes the camera, it switches it back to the mode it was in before, for example photo or time-lapse. " +
-                "A GoPro switched on with its own button starts in its Default Preset, which you set on the camera.",
+            "Yes. The camera keeps its own mode and Kamerad reads it from the status the camera sends, including the mode's settings.",
         )
         HelpItem(
             "Which cameras work?",
-            "Tested with a GoPro HERO11 Black; HERO9 and newer should work. A HERO8 works too, but it can’t be switched on from the Karoo: use its own button.",
+            "Tested with a DJI Osmo Action 4 on a Karoo 3. Other DJI Osmo Action models are untested.",
         )
         Button(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
         Spacer(Modifier.height(8.dp))
@@ -345,16 +330,17 @@ private fun AboutScreen(onClose: () -> Unit, onShowLog: () -> Unit) {
     ) {
         Text("About Kamerad", style = MaterialTheme.typography.headlineMedium)
         Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-        Text("Control an action camera from your Karoo: start and stop recording, switch it on and off, and see its battery.")
+        Text("Control a DJI Osmo Action camera from your Karoo: start and stop recording, switch it on and off, change the mode, and see its battery.")
         Text(
-            "GoPro and HERO are trademarks of GoPro, Inc. Kamerad is not affiliated with or endorsed by GoPro or Hammerhead.",
+            "Kamerad is a DJI-only fork of Horst Tellioglu's Kamerad. DJI and Osmo are trademarks of SZ DJI Technology Co., Ltd. " +
+                "This fork is not affiliated with or endorsed by DJI or Hammerhead.",
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
             "Kamerad is free software and comes without any warranty. You use it at your own risk. To the extent permitted by law, the author is not liable for any damage to your camera, your Karoo or any other device, for lost or missing recordings, or for any other loss caused by using Kamerad.",
             style = MaterialTheme.typography.bodySmall,
         )
-        Text("© 2026 Horst Tellioglu. MIT License. Built with Claude.", style = MaterialTheme.typography.bodySmall)
+        Text("© 2026 Horst Tellioglu. MIT License. DJI-only fork maintained by Krzysztof Fraczek.", style = MaterialTheme.typography.bodySmall)
         Text(
             "Built on the Karoo extension library karoo-ext by Hammerhead (Apache License 2.0).",
             style = MaterialTheme.typography.bodySmall,
@@ -412,17 +398,12 @@ private fun ForgetCameraButton() {
     }
 }
 
-private fun statusText(state: CameraState, now: Long, empty: CameraController.ProbablyEmpty?): String = when (state) {
+private fun statusText(state: CameraState, now: Long): String = when (state) {
     CameraState.NotPaired -> "Not paired"
     CameraState.NoPermission -> "Bluetooth permission missing"
-    CameraState.Standby, CameraState.Searching ->
-        if (empty != null) {
-            "Camera is off. Its battery was ${empty.percent}% at ${emptyTime(empty.atMillis)}: probably empty."
-        } else {
-            "Waiting for camera…"
-        }
+    CameraState.Standby, CameraState.Searching -> "Waiting for camera…"
     CameraState.Starting -> "Camera responding, starting up…"
-    is CameraState.Off -> if (state.canWake) "Switched off" else "Switched off – switch it on with its button, then tap Reconnect"
+    CameraState.Off -> "Switched off – switch it on with its button, then tap Reconnect"
     is CameraState.Connected -> buildString {
         append(
             if (state.recording) {
@@ -439,13 +420,3 @@ private fun statusText(state: CameraState, now: Long, empty: CameraController.Pr
 
 /** Space at the bottom of the scrolling screens, so the last items don't hide behind the back button. */
 private val BACK_BUTTON_SPACE = 72.dp
-
-/** "14:05", or "2 Oct 2026, 14:05" if it wasn't today (in the language of the device). */
-private fun emptyTime(millis: Long): String {
-    val format = if (DateUtils.isToday(millis)) {
-        DateFormat.getTimeInstance(DateFormat.SHORT)
-    } else {
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-    }
-    return format.format(Date(millis))
-}

@@ -66,7 +66,7 @@ data class TileModel(
     val titleScale: Float = 1f,
 ) {
     companion object {
-        /** Camera connected and ready; a GoPro-like blue that keeps white text readable. */
+        /** Camera connected and ready; a blue that keeps white text readable. */
         val READY_BLUE = Color(0xFF0A84D6)
         val ACTIVE_RED = Color(0xFFD7261E)
         val UNAVAILABLE = Color(0xFF3A3A3A)
@@ -79,21 +79,7 @@ data class TileModel(
             CameraState.NotPaired -> TileModel("No camera", "Pair in Kamerad app", UNAVAILABLE)
             CameraState.NoPermission -> TileModel("No permission", "Open Kamerad app", UNAVAILABLE)
             // Connecting, or the camera is starting up
-            CameraState.Standby, CameraState.Searching -> {
-                val empty = CameraController.probablyEmpty.value
-                if (empty != null) {
-                    // Gone while the battery was low: it has probably run out
-                    TileModel(
-                        "Empty?",
-                        "Battery was ${empty.percent}%",
-                        UNAVAILABLE,
-                        icon = TileIcon.Battery(empty.percent),
-                        titleScale = 0.7f,
-                    )
-                } else {
-                    TileModel("Waiting…", "for camera", UNAVAILABLE)
-                }
-            }
+            CameraState.Standby, CameraState.Searching -> TileModel("Waiting…", "for camera", UNAVAILABLE)
             // The camera has answered and is starting up: nothing to do but wait
             CameraState.Starting -> TileModel("Starting…", "camera responding", UNAVAILABLE)
             is CameraState.Off, is CameraState.Connected -> null
@@ -185,7 +171,7 @@ abstract class ButtonTileDataType(extension: String, typeId: String) : DataTypeI
             }
         val job = CoroutineScope(Dispatchers.IO).launch {
             val qsVisual = combine(CameraController.qsActive, CameraController.qsFlash) { active, flash -> active to flash }
-            combine(CameraController.state, TapConfirmation.pending, CameraController.probablyEmpty, ticker, qsVisual) { state, pending, _, _, visual ->
+            combine(CameraController.state, TapConfirmation.pending, ticker, qsVisual) { state, pending, _, visual ->
                 Triple(
                     if (config.preview) previewModel(compact) else model(state, pending, compact),
                     visual.first,

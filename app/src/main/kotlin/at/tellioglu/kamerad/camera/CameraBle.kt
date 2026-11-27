@@ -10,16 +10,13 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
-import at.tellioglu.kamerad.gopro.GoProUuids
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -27,7 +24,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -76,7 +72,7 @@ fun bluetoothStateChanges(context: Context): Flow<Int> = callbackFlow {
     awaitClose { context.unregisterReceiver(receiver) }
 }
 
-/** Scans for advertising GoPro and DJI cameras until the flow is cancelled. */
+/** Scans for advertising DJI Osmo Action cameras until the flow is cancelled. */
 @SuppressLint("MissingPermission")
 fun scanForCameras(context: Context): Flow<FoundCamera> = callbackFlow {
     val scanner = context.bluetoothAdapter().bluetoothLeScanner ?: throw IOException("Bluetooth is off")
@@ -87,20 +83,15 @@ fun scanForCameras(context: Context): Flow<FoundCamera> = callbackFlow {
             val name = scanRecord?.deviceName ?: device.name ?: ""
             val serviceUuids = scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()
 
-            val isGoPro = serviceUuids.contains(GoProUuids.ADVERTISED_SERVICE) ||
-                    name.contains("GoPro", ignoreCase = true) ||
-                    name.contains("HERO", ignoreCase = true)
-
             val isDji = serviceUuids.any { it.toString().startsWith("0000fff0", ignoreCase = true) } ||
                     name.contains("Action", ignoreCase = true) ||
                     name.contains("Osmo", ignoreCase = true) ||
                     name.contains("DJI", ignoreCase = true)
 
-            if (isGoPro || isDji) {
-                val brand = if (isDji) CameraBrand.DJI else CameraBrand.GOPRO
-                val displayName = name.ifEmpty { if (isDji) "DJI Camera" else "GoPro Camera" }
-                EventLog.add("Discovered ${brand.name}: $displayName (${device.address})")
-                trySend(FoundCamera(device.address, displayName, brand))
+            if (isDji) {
+                val displayName = name.ifEmpty { "DJI Camera" }
+                EventLog.add("Discovered DJI: $displayName (${device.address})")
+                trySend(FoundCamera(device.address, displayName))
             }
         }
 
@@ -111,60 +102,6 @@ fun scanForCameras(context: Context): Flow<FoundCamera> = callbackFlow {
     val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
     scanner.startScan(null, settings, callback)
     awaitClose { scanner.stopScan(callback) }
-}
-
-/**
- * Listens for [duration] whether the camera is advertising (i.e. could be connected to).
- * @return its signal strength in dBm, or null if it wasn't heard
- */
-@SuppressLint("MissingPermission")
-suspend fun listenForCamera(context: Context, address: String, duration: Duration): Int? = withTimeoutOrNull(duration) {
-    callbackFlow {
-        val scanner = context.bluetoothAdapter().bluetoothLeScanner ?: throw IOException("Bluetooth is off")
-        val callback = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult) {
-                trySend(result.rssi)
-            }
-
-            override fun onScanFailed(errorCode: Int) {
-                close(IOException("Bluetooth scan failed ($errorCode)"))
-            }
-        }
-        val filter = ScanFilter.Builder().setDeviceAddress(address).build()
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        scanner.startScan(listOf(filter), settings, callback)
-        awaitClose { scanner.stopScan(callback) }
-    }.first()
-}
-
-/** Bonds (pairs) with the camera; the camera must be in pairing mode. */
-@SuppressLint("MissingPermission")
-suspend fun bondWithCamera(context: Context, address: String) {
-    val device = context.bluetoothAdapter().getRemoteDevice(address)
-    if (device.bondState == BluetoothDevice.BOND_BONDED) return
-    val bondStates = callbackFlow {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                @Suppress("DEPRECATION")
-                val changed = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
-                if (changed?.address == address) {
-                    trySend(intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE))
-                }
-            }
-        }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        if (!device.createBond()) close(IOException("Pairing could not be started"))
-        awaitClose { context.unregisterReceiver(receiver) }
-    }
-    val result = withTimeout(60.seconds) {
-        bondStates.first { it == BluetoothDevice.BOND_BONDED || it == BluetoothDevice.BOND_NONE }
-    }
-    if (result != BluetoothDevice.BOND_BONDED) throw IOException("Pairing failed")
 }
 
 /**

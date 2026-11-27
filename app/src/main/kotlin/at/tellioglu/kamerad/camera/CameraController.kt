@@ -13,8 +13,6 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import at.tellioglu.kamerad.dji.DjiSession
-import at.tellioglu.kamerad.gopro.GoProSession
-import at.tellioglu.kamerad.gopro.canWakeOverBle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,11 +46,10 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Facade between the tiles/app and the camera protocols.
+ * Facade between the tiles/app and the DJI camera protocol.
  *
  * Owns the connection policy (leases, retries, backoff, linger), the UI-facing state,
- * preferences and notices. The protocol itself lives in [GoProSession] and
- * [at.tellioglu.kamerad.dji.DjiSession] behind [CameraSession].
+ * preferences and notices. The protocol itself lives in [DjiSession] behind [CameraSession].
  *
  * The camera is only connected (and kept awake) while someone holds a lease via [acquire]:
  * a visible data field, the open app, or a pending button press. After the last lease is
@@ -60,28 +57,25 @@ import kotlin.time.Duration.Companion.seconds
  */
 object CameraController {
     private const val TAG = "Kamerad"
-    private const val PREFS = "gopro"
+
+    private const val PREFS = "kamerad"
+
+    /** File used by builds that also supported GoPro; read once to keep a DJI pairing. */
+    private const val LEGACY_PREFS = "gopro"
+    private const val KEY_MIGRATED = "prefs_migrated"
     private const val KEY_ADDRESS = "address"
     private const val KEY_NAME = "name"
     private const val KEY_BRAND = "brand"
     private const val KEY_SWITCHED_OFF = "switched_off"
-    private const val KEY_MODEL = "model"
-    private const val KEY_EMPTY_PERCENT = "empty_percent"
-    private const val KEY_EMPTY_AT = "empty_at"
-    private const val KEY_LAST_BATTERY = "last_battery"
     private const val KEY_IDLE_MINUTES = "idle_minutes"
-    private const val KEY_PRESET = "preset"
     private const val DEFAULT_IDLE_MINUTES = 5
 
-    /** A camera that vanishes while its battery was at or below this level has probably run out of battery. */
-    private const val EMPTY_BATTERY_THRESHOLD = 10
     private val LINGER = 2.minutes
 
     /** While the camera cannot be reached, holding the connection adds nothing: let go sooner. */
     private val LINGER_UNREACHABLE = 30.seconds
     private val DIRECT_CONNECT_TIMEOUT = 8.seconds
 
-    private val ADVERTISING_LISTEN = 10.seconds
     private val BACKGROUND_CONNECT_WINDOW = 30.seconds
 
     /** Nobody waits longer than this for a camera that is switched on while a tile is visible. */
@@ -104,28 +98,8 @@ object CameraController {
     private val _pairedCamera = MutableStateFlow<PairedCamera?>(null)
     val pairedCamera: StateFlow<PairedCamera?> = _pairedCamera.asStateFlow()
 
-    /** Model name reported by the paired camera, e.g. "HERO8 Black" (remembered, as a sleeping camera can't be asked). */
-    /**
-     * The camera vanished from Bluetooth (not switched off by Kamerad) while its battery was low: it has
-     * probably run out of battery. The camera can't tell this, so it is a guess from the last battery level.
-     */
-    data class ProbablyEmpty(val percent: Int, val atMillis: Long)
-
-    private val _probablyEmpty = MutableStateFlow<ProbablyEmpty?>(null)
-    val probablyEmpty: StateFlow<ProbablyEmpty?> = _probablyEmpty.asStateFlow()
-
-    @Volatile
-    private var lastBattery: Int? = null
-
-    @Volatile
-    private var sleepRequestedAt = 0L
-
     @Volatile
     private var sessionReady = false
-    private var connectLogged = false
-
-    private val _cameraModel = MutableStateFlow<String?>(null)
-    val cameraModel: StateFlow<String?> = _cameraModel.asStateFlow()
 
     private val _state = MutableStateFlow<CameraState>(CameraState.NotPaired)
     val state: StateFlow<CameraState> = _state.asStateFlow()
@@ -145,13 +119,6 @@ object CameraController {
 
     /** Switched off from Kamerad: don't connect until switched on again. */
     private val switchedOff = MutableStateFlow(false)
-
-    /**
-     * The camera was switched on again by Kamerad after it switched it off: it wakes up in its default preset
-     * (usually video), so the preset it had before is loaded again (see [GoProSession.restorePreset]).
-     */
-    @Volatile
-    private var wokenByUs = false
 
     /** Minutes without recording after which the camera is switched off; 0 = never. */
     private val _idleMinutes = MutableStateFlow(DEFAULT_IDLE_MINUTES)
@@ -219,32 +186,8 @@ object CameraController {
             _notices.tryEmit(Notice(title, detail, isError, durationMs))
         }
 
-        override fun rememberBattery(percent: Int) {
-            if (lastBattery != percent) prefs.edit().putInt(KEY_LAST_BATTERY, percent).apply()
-            lastBattery = percent
-        }
-
-        override fun lastBattery(): Int? = CameraController.lastBattery
-
-        override fun rememberModel(model: String) {
-            if (model == _cameraModel.value) return
-            prefs.edit().putString(KEY_MODEL, model).apply()
-            _cameraModel.value = model
-        }
-
         override fun markReady() {
             sessionReady = true
-            connectLogged = false
-            CameraController.setProbablyEmpty(null)
-        }
-
-        override fun lastPreset(): Int? =
-            if (prefs.contains(KEY_PRESET)) prefs.getInt(KEY_PRESET, 0) else null
-
-        override fun rememberPreset(preset: Int) {
-            if (prefs.getInt(KEY_PRESET, -1) == preset) return
-            prefs.edit().putInt(KEY_PRESET, preset).apply()
-            event("Camera preset: id 0x${Integer.toHexString(preset)}")
         }
 
         override fun captureModeChanged(name: String, detail: String?) {
@@ -255,7 +198,7 @@ object CameraController {
 
         override fun cameraOff(title: String, detail: String, stopReconnecting: Boolean) {
             if (stopReconnecting) CameraController.setSwitchedOff(true)
-            _state.value = CameraState.Off(canWake = false)
+            _state.value = CameraState.Off
             _notices.tryEmit(Notice(title, detail, isError = true))
         }
 
@@ -272,23 +215,42 @@ object CameraController {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
         prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _pairedCamera.value = prefs.getString(KEY_ADDRESS, null)?.let { address ->
-            val brandName = prefs.getString(KEY_BRAND, null)
-            val brand = if (brandName == CameraBrand.DJI.name) CameraBrand.DJI else CameraBrand.GOPRO
-            PairedCamera(address, prefs.getString(KEY_NAME, null) ?: address, brand)
+        migratePreferences()
+        val address = prefs.getString(KEY_ADDRESS, null)
+        val brand = prefs.getString(KEY_BRAND, null)
+        if (address != null && brand != "DJI") {
+            // A pairing from an older build that this build cannot drive: forget it
+            prefs.edit().remove(KEY_ADDRESS).remove(KEY_NAME).remove(KEY_BRAND).apply()
+        } else if (address != null) {
+            _pairedCamera.value = PairedCamera(address, prefs.getString(KEY_NAME, null) ?: address)
         }
         switchedOff.value = prefs.getBoolean(KEY_SWITCHED_OFF, false)
-        _cameraModel.value = prefs.getString(KEY_MODEL, null)
         _idleMinutes.value = prefs.getInt(KEY_IDLE_MINUTES, DEFAULT_IDLE_MINUTES)
-        if (prefs.contains(KEY_LAST_BATTERY)) lastBattery = prefs.getInt(KEY_LAST_BATTERY, 0)
-        if (prefs.contains(KEY_EMPTY_PERCENT)) {
-            _probablyEmpty.value = ProbablyEmpty(prefs.getInt(KEY_EMPTY_PERCENT, 0), prefs.getLong(KEY_EMPTY_AT, 0))
-        }
         watchScreen()
         scope.launch { manageConnection() }
         scope.launch { watchIdle() }
         scope.launch { watchBluetooth() }
         scope.launch { sendQuickSwitchPresses() }
+    }
+
+    /**
+     * Older builds stored their preferences under another file name. Carry over a DJI pairing and
+     * the settings once; a pairing from a build that also supported another brand is not adopted.
+     */
+    private fun migratePreferences() {
+        if (prefs.getBoolean(KEY_MIGRATED, false)) return
+        val legacy = appContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
+        val address = legacy.getString(KEY_ADDRESS, null)
+        if (!prefs.contains(KEY_ADDRESS) && address != null && legacy.getString(KEY_BRAND, null) == "DJI") {
+            prefs.edit()
+                .putString(KEY_ADDRESS, address)
+                .putString(KEY_NAME, legacy.getString(KEY_NAME, null))
+                .putString(KEY_BRAND, "DJI")
+                .putBoolean(KEY_SWITCHED_OFF, legacy.getBoolean(KEY_SWITCHED_OFF, false))
+                .putInt(KEY_IDLE_MINUTES, legacy.getInt(KEY_IDLE_MINUTES, DEFAULT_IDLE_MINUTES))
+                .apply()
+        }
+        prefs.edit().putBoolean(KEY_MIGRATED, true).apply()
     }
 
     /** Logs when the Karoo's Bluetooth switches on or off, as that also ends the connection to the camera. */
@@ -378,24 +340,15 @@ object CameraController {
             } else {
                 putString(KEY_ADDRESS, camera.address)
                 putString(KEY_NAME, camera.name)
-                putString(KEY_BRAND, camera.brand.name)
+                putString(KEY_BRAND, "DJI")
             }
-            remove(KEY_MODEL)
-            remove(KEY_EMPTY_PERCENT)
-            remove(KEY_EMPTY_AT)
-            remove(KEY_LAST_BATTERY)
-            remove(KEY_PRESET)
         }.apply()
-        _cameraModel.value = null
-        _probablyEmpty.value = null
-        lastBattery = null
         setSwitchedOff(false)
         _pairedCamera.value = camera
     }
 
     private fun setSwitchedOff(off: Boolean) {
         if (off) recordedSinceOn = false
-        if (!off && switchedOff.value) wokenByUs = true
         prefs.edit().putBoolean(KEY_SWITCHED_OFF, off).apply()
         switchedOff.value = off
     }
@@ -405,16 +358,10 @@ object CameraController {
      * @param announce emit a [Notice] on success too (not only on errors)
      */
     fun toggleRecording(announce: Boolean) = runAction("Toggling recording") { connected ->
-        if (isDji()) {
-            // The shutter button is a toggle for the camera: photo in photo mode, record otherwise
-            requireSession().shutter()
-            if (announce && _state.value is CameraState.Connected) {
-                _notices.emit(Notice(if (connected.recording) "Stopping recording" else "Shutter", isError = false))
-            }
-        } else {
-            val start = !connected.recording
-            requireSession().shutter()
-            if (announce) _notices.emit(Notice(if (start) "Recording started" else "Recording stopped", isError = false))
+        // The shutter button is a toggle for the camera: photo in photo mode, record otherwise
+        requireSession().shutter()
+        if (announce && _state.value is CameraState.Connected) {
+            _notices.emit(Notice(if (connected.recording) "Stopping recording" else "Shutter", isError = false))
         }
     }
 
@@ -422,11 +369,7 @@ object CameraController {
      * Cycles the camera's own quick-switch modes. They are configured on the camera, so this also
      * goes through its custom modes, with the settings and names the user gave them.
      */
-    fun cycleCaptureMode(announce: Boolean = false) {
-        if (!isDji()) {
-            if (announce) _notices.tryEmit(Notice("Mode needs a DJI camera", null, isError = true))
-            return
-        }
+    fun cycleCaptureMode() {
         if (_state.value !is CameraState.Connected) return
         // Queued: a quick series of taps on the field must not lose presses while one is in flight
         lastQsAt = SystemClock.elapsedRealtime()
@@ -447,7 +390,7 @@ object CameraController {
         for (ignored in qsRequests) {
             qsPending.decrementAndGet()
             try {
-                if (!isDji() || _state.value !is CameraState.Connected) continue
+                if (_state.value !is CameraState.Connected) continue
                 val before = _state.value as? CameraState.Connected
                 requireSession().cycleMode()
                 // Catch the reported mode change when it comes early, but don't sit out the full
@@ -496,25 +439,11 @@ object CameraController {
     }
 
     private fun switchOff(announce: Boolean, detail: String? = null) = runAction("Switching off", wake = false) {
-        if (isDji()) {
-            if ((_state.value as? CameraState.Connected)?.recording == true) {
-                event("Stopping the recording before switching off")
-                requireSession().shutter()
-                withTimeoutOrNull(8.seconds) { state.first { it is CameraState.Connected && !it.recording } }
-            }
-            requireSession().sleep()
-            // Stop connecting, which would wake the camera again
-            setSwitchedOff(true)
-            if (announce) _notices.emit(Notice("Camera switched off", detail, isError = false))
-            return@runAction
-        }
-        // The camera rejects "sleep" while it is recording: stop the recording first and let it finish saving
         if ((_state.value as? CameraState.Connected)?.recording == true) {
             event("Stopping the recording before switching off")
             requireSession().shutter()
-            withTimeoutOrNull(8.seconds) { state.first { it is CameraState.Connected && !it.recording && !it.busy } }
+            withTimeoutOrNull(8.seconds) { state.first { it is CameraState.Connected && !it.recording } }
         }
-        sleepRequestedAt = SystemClock.elapsedRealtime()
         requireSession().sleep()
         // Stop connecting, which would wake the camera again
         setSwitchedOff(true)
@@ -543,14 +472,8 @@ object CameraController {
                     // Waking a switched-off camera takes a few seconds longer
                     withTimeout(30.seconds) { state.first { it is CameraState.Connected } } as CameraState.Connected
                 } catch (e: TimeoutCancellationException) {
-                    _notices.emit(
-                        if (isDji()) {
-                            // An app cannot send DJI's wake packet, so a sleeping camera must be switched on by hand
-                            Notice("Camera not connected", "Switch it on with its button", isError = true)
-                        } else {
-                            Notice("Camera not found", "Is it switched on?", isError = true)
-                        },
-                    )
+                    // There is no working way to send DJI's wake packet, so a sleeping camera must be switched on by hand
+                    _notices.emit(Notice("Camera not connected", "Switch it on with its button", isError = true))
                     return@launch
                 }
                 action(connected)
@@ -585,30 +508,21 @@ object CameraController {
             when {
                 camera == null -> _state.value = CameraState.NotPaired
                 !want -> _state.value = CameraState.Standby
-                camera.brand == CameraBrand.DJI -> connectDjiLoop(camera)
-                else -> manageGoProConnection(camera)
+                else -> connectDjiLoop(camera)
             }
         }
     }
 
     /**
-     * GoPro: switched off from Kamerad means not connecting, as connecting would wake it up.
-     * (A DJI camera is handled inside [connectDjiLoop]: it keeps its Bluetooth link while asleep, so
-     * the session must survive switching it off.)
-     */
-    /**
      * How long to keep the camera after the last consumer is gone. A working connection is held for
      * page switches; an unreachable camera has nothing to hold, so let go sooner.
      */
-    private fun lingerFor(): Duration {
-        // The shorter release is a DJI optimisation; GoPro keeps its previous behaviour unchanged.
-        if (_pairedCamera.value?.brand != CameraBrand.DJI) return LINGER
-        return if (sessionReady || _state.value is CameraState.Connected || _state.value is CameraState.Starting) {
+    private fun lingerFor(): Duration =
+        if (sessionReady || _state.value is CameraState.Connected || _state.value is CameraState.Starting) {
             LINGER
         } else {
             LINGER_UNREACHABLE
         }
-    }
 
     /**
      * Waits after a failed attempt, backing off further each time. Returns true when a user action
@@ -630,85 +544,14 @@ object CameraController {
         return kicked
     }
 
-    private suspend fun manageGoProConnection(camera: PairedCamera) {
-        combine(switchedOff, _cameraModel) { off, model -> off to model }.collectLatest { (off, model) ->
-            if (off) {
-                _state.value = CameraState.Off(canWake = canWakeOverBle(model))
-            } else {
-                connectLoop(camera)
-            }
-        }
-    }
-
-    /**
-     * Keeps trying to connect while the camera is wanted. Android's background connection (autoConnect) is
-     * patient but slow (10 to 30 s was normal), a direct connection is quick when the camera is advertising
-     * but gives up. So the two alternate, starting with a direct attempt.
-     */
-    private suspend fun connectLoop(camera: PairedCamera) {
-        if (camera.brand == CameraBrand.DJI) {
-            connectDjiLoop(camera)
-            return
-        }
-        var attempt = 0
-        // A session cancelled because the camera was no longer wanted didn't lose its connection
-        sessionReady = false
-        while (true) {
-            if (!hasBluetoothPermission()) {
-                _state.value = CameraState.NoPermission
-                delay(5.seconds)
-                continue
-            }
-            _state.value = CameraState.Searching
-            val direct = attempt++ % 2 == 0
-            val ble = CameraBle(appContext, camera.address, autoConnect = !direct)
-            // Only logged once per outage: the attempts repeat every few seconds and would fill the history
-            if (!connectLogged) {
-                connectLogged = true
-                event("Connecting to camera")
-            }
-            // Consumed once per wake, so a failed attempt does not lose the preset restore
-            val session = GoProSession(sessionHost) { wokenByUs.also { wokenByUs = false } }
-            currentSession = session
-            try {
-                session.run(ble, linkTimeout = if (direct) DIRECT_CONNECT_TIMEOUT else BACKGROUND_CONNECT_WINDOW)
-            } catch (e: CameraNotAnsweringException) {
-                // Only the first miss is logged: hundreds of identical lines would push out what matters
-                if (attempt == 1) event("No answer from the camera, trying again until it answers")
-                if (attempt >= 3) noteUnreachable()
-                if (attempt == 3 || attempt % 20 == 0) checkAdvertising(camera, firstCheck = attempt == 3)
-                continue
-            } catch (e: TimeoutCancellationException) {
-                // A step of the setup got no answer (e.g. while the camera shows a notice): a failed attempt, not a cancellation
-                event("Camera did not answer during setup (${e.message}), trying again")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                event("Camera session ended: ${e.message}")
-            } finally {
-                currentSession = null
-                ble.close()
-            }
-            if (sessionReady) {
-                sessionReady = false
-                noteConnectionLost()
-                // After a lost connection start over with a direct attempt, also when the session ended with an
-                // error (e.g. a failed write): otherwise the first miss isn't logged and the advertising check comes late
-                attempt = 0
-            }
-            _state.value = CameraState.Searching
-            delay(5.seconds)
-        }
-    }
-
     /**
      * Connects a DJI camera and keeps the session while the camera sleeps (its Bluetooth link stays up
      * then). A sleeping DJI camera cannot be woken from an Android app: the wake advertisement would
      * have to come from a public own address, which needs a privileged permission. Switching the
      * camera on with its own button drops the link, and the loop reconnects.
      *
-     * Do not add wake advertising or data writes while asleep again; see `DJI_KNOWN_ISSUES.md` and
-     * `docs/DJI_PROTOCOL.md`.
+     * Do not add wake advertising or data writes while asleep again; see `docs/FINDINGS.md` and
+     * `docs/PROTOCOL.md`.
      */
     private suspend fun connectDjiLoop(camera: PairedCamera) {
         var attempt = 0
@@ -717,7 +560,7 @@ object CameraController {
         while (true) {
             if (switchedOff.value) {
                 // Switched off from Kamerad: nothing to do until the user asks for the camera again
-                _state.value = CameraState.Off(canWake = false)
+                _state.value = CameraState.Off
                 switchedOff.first { !it }
                 // The camera may have been switched on: try a direct connection first
                 attempt = 0
@@ -758,76 +601,10 @@ object CameraController {
         }
     }
 
-    private fun isDji() = _pairedCamera.value?.brand == CameraBrand.DJI
-
-    private var lastAdvertisingHeard: Boolean? = null
-
-    /**
-     * During an outage: is the camera still advertising? Heard: it is in range but doesn't accept the
-     * connection; not heard: it is out of range or has stopped advertising. Logged when the answer changes.
-     */
-    private suspend fun checkAdvertising(camera: PairedCamera, firstCheck: Boolean) {
-        val rssi = try {
-            listenForCamera(appContext, camera.address, ADVERTISING_LISTEN)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            event("Could not listen for the camera: ${e.message}")
-            return
-        }
-        val heard = rssi != null
-        if (!firstCheck && heard == lastAdvertisingHeard) return
-        lastAdvertisingHeard = heard
-        event(
-            if (rssi != null) "Camera is advertising ($rssi dBm) but does not accept the connection"
-            else "Camera not heard advertising for ${ADVERTISING_LISTEN.inWholeSeconds} s: out of range or not advertising",
-        )
-    }
-
     /** Logs to logcat and to the event history that can be read later (see [EventLog]). */
     private fun event(message: String) {
         Log.i(TAG, message)
         EventLog.add(message)
-    }
-
-    /** A working connection ended; if the camera was not switched off by us and its battery was low, it is probably empty. */
-    private fun noteConnectionLost() {
-        val percent = lastBattery
-        val switchedOffByUs = SystemClock.elapsedRealtime() - sleepRequestedAt < 15_000 || switchedOff.value
-        if (!switchedOffByUs && percent != null && percent <= EMPTY_BATTERY_THRESHOLD) {
-            event("Camera vanished at $percent% battery: probably empty")
-            setProbablyEmpty(ProbablyEmpty(percent, System.currentTimeMillis()))
-        } else if (!switchedOffByUs && percent != null) {
-            event("Camera shut down or lost at $percent% battery (more than $EMPTY_BATTERY_THRESHOLD% left): not a plain empty battery")
-        } else {
-            event("Connection to the camera lost (last battery level: ${percent ?: "unknown"}%, switched off by us: $switchedOffByUs)")
-        }
-    }
-
-    /**
-     * The camera does not answer although we want it: if its last known battery level was low and we did not
-     * switch it off, it is probably empty (also when the connection was lost while the app was not running).
-     */
-    private fun noteUnreachable() {
-        val percent = lastBattery ?: return
-        val switchedOffByUs = SystemClock.elapsedRealtime() - sleepRequestedAt < 15_000 || switchedOff.value
-        if (switchedOffByUs || percent > EMPTY_BATTERY_THRESHOLD || _probablyEmpty.value != null) return
-        event("Camera not answering, last battery level was $percent%: probably empty")
-        setProbablyEmpty(ProbablyEmpty(percent, System.currentTimeMillis()))
-    }
-
-    private fun setProbablyEmpty(value: ProbablyEmpty?) {
-        if (_probablyEmpty.value == value) return
-        _probablyEmpty.value = value
-        prefs.edit().apply {
-            if (value == null) {
-                remove(KEY_EMPTY_PERCENT)
-                remove(KEY_EMPTY_AT)
-            } else {
-                putInt(KEY_EMPTY_PERCENT, value.percent)
-                putLong(KEY_EMPTY_AT, value.atMillis)
-            }
-        }.apply()
     }
 
     fun hasBluetoothPermission(): Boolean {

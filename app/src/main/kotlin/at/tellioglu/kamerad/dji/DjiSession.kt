@@ -24,7 +24,7 @@ import kotlin.time.Duration.Companion.seconds
  * connection handshake, status subscription, shutter, quick-switch and sleep.
  *
  * A DJI camera keeps its Bluetooth link while asleep and cannot be woken from an Android app
- * (see `DJI_KNOWN_ISSUES.md`), so the session survives a sleep and only its own button wakes it.
+ * (see `docs/FINDINGS.md`), so the session survives a sleep and only its own button wakes it.
  */
 class DjiSession(private val host: CameraSessionHost) : CameraSession {
     /** Identity Kamerad presents to the camera as a DJI remote controller (R SDK protocol). */
@@ -123,7 +123,7 @@ class DjiSession(private val host: CameraSessionHost) : CameraSession {
         if (!cameraConnected) host.event("DJI RSDK not connected within 30 s")
 
         if (host.state.value !is CameraState.Connected) {
-            host.setState(CameraState.Connected(recording = false, batteryPercent = host.lastBattery(), captureMode = lastMode))
+            host.setState(CameraState.Connected(recording = false, captureMode = lastMode))
         }
         host.markReady()
         host.event("DJI Action ready after ${elapsed()}")
@@ -166,12 +166,12 @@ class DjiSession(private val host: CameraSessionHost) : CameraSession {
         }
 
         // Asleep (switched off from Kamerad): the Bluetooth link stays up, but the camera must not be
-        // sent anything. It can only be woken with its own button (an app cannot send the wake packet
-        // from a public address); switching it on drops the link, and the loop reconnects.
+        // sent anything. It can only be woken with its own button (no working way to send DJI's wake
+        // packet has been found); switching it on drops the link, and the loop reconnects.
         launch(start = CoroutineStart.UNDISPATCHED) {
             host.switchedOff.collect { off ->
                 if (off) {
-                    host.setState(CameraState.Off(canWake = false))
+                    host.setState(CameraState.Off)
                     host.event("DJI asleep, keeping the link")
                 }
             }
@@ -245,7 +245,6 @@ class DjiSession(private val host: CameraSessionHost) : CameraSession {
             host.cameraBackOn()
         }
         if (status.battery in 0..100) {
-            host.rememberBattery(status.battery)
             val logged = lastLoggedBattery
             if (logged == null || status.battery != logged && (status.battery <= 20 || kotlin.math.abs(status.battery - logged) >= 10)) {
                 lastLoggedBattery = status.battery
@@ -328,8 +327,8 @@ class DjiSession(private val host: CameraSessionHost) : CameraSession {
 
     /**
      * A sleeping camera keeps the Bluetooth link but answers nothing, so a command that gets no reply
-     * means it fell asleep on its own. It can only be woken with its own button (Android cannot send
-     * DJI's wake packet), so say so instead of silently doing nothing.
+     * means it fell asleep on its own. No working way to send DJI's wake packet has been found, so say
+     * so instead of silently doing nothing.
      */
     private fun noteAsleep() {
         host.event("DJI camera does not answer (asleep)")

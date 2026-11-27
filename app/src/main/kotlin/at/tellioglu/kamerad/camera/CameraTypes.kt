@@ -2,19 +2,13 @@ package at.tellioglu.kamerad.camera
 
 import android.os.SystemClock
 
-enum class CameraBrand {
-    GOPRO,
-    DJI,
-}
-
 data class FoundCamera(
     val address: String,
     val name: String,
-    val brand: CameraBrand = CameraBrand.GOPRO,
 )
 
 /** A camera paired in the Kamerad app. */
-data class PairedCamera(val address: String, val name: String, val brand: CameraBrand = CameraBrand.GOPRO)
+data class PairedCamera(val address: String, val name: String)
 
 sealed interface CameraState {
     /** No camera has been paired in the Kamerad app yet. */
@@ -33,11 +27,10 @@ sealed interface CameraState {
     data object Starting : CameraState
 
     /**
-     * Switched off from Kamerad; not connecting, as that would wake the camera up again.
-     * @param canWake the camera wakes up when Kamerad connects; if false (e.g. HERO8) it must be
-     *   switched on with its own button
+     * Switched off from Kamerad, or the camera powered itself off. It must be switched on with its
+     * own button; Kamerad then reconnects by itself.
      */
-    data class Off(val canWake: Boolean) : CameraState
+    data object Off : CameraState
 
     data class Connected(
         val recording: Boolean = false,

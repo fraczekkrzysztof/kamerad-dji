@@ -16,7 +16,7 @@ class RecordDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID)
         ?: when (state) {
             is CameraState.Off -> TileModel(
                 "● REC",
-                if (state.canWake) "Camera off · tap to record" else "Camera off · use its button",
+                "Camera off · use its button",
                 TileModel.UNAVAILABLE,
             )
             is CameraState.Connected -> {

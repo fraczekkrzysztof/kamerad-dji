@@ -27,7 +27,7 @@ class TileTapReceiver : BroadcastReceiver() {
                     CameraController.toggleRecording(announce = false)
                 }
             ACTION_CYCLE_MODE ->
-                if (connected != null) CameraController.cycleCaptureMode(announce = true)
+                if (connected != null) CameraController.cycleCaptureMode()
             ACTION_TOGGLE_POWER ->
                 // Switching off needs a second tap; switching on doesn't
                 if (connected != null) {

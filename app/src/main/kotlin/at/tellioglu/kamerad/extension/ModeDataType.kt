@@ -3,9 +3,7 @@ package at.tellioglu.kamerad.extension
 import android.content.Context
 import androidx.glance.action.Action
 import at.tellioglu.kamerad.dji.DjiRSdk
-import at.tellioglu.kamerad.camera.CameraBrand
 import at.tellioglu.kamerad.camera.CameraState
-import at.tellioglu.kamerad.camera.CameraController
 
 /** Shows the camera's capture mode; tap switches to the next one (video, photo, slow-mo). */
 class ModeDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {
@@ -17,24 +15,19 @@ class ModeDataType(extension: String) : ButtonTileDataType(extension, TYPE_ID) {
     override val flashesOnQs = true
 
     override fun model(state: CameraState, pending: TapConfirmation.Pending?, compact: Boolean): TileModel =
-        // Only DJI cameras have a mode the R SDK can switch
-        if (CameraController.pairedCamera.value?.brand != CameraBrand.DJI) {
-            TileModel("Mode", "DJI only", TileModel.UNAVAILABLE)
-        } else {
-            TileModel.unavailable(state) ?: when (state) {
-                is CameraState.Off -> TileModel("Mode", "Camera off", TileModel.UNAVAILABLE)
-                is CameraState.Connected -> TileModel(
-                    state.captureModeName
-                        ?: state.userMode?.takeIf { it in 1..5 }?.let { "C$it" }
-                        ?: state.captureMode?.let { DjiRSdk.Status.modeName(it) }
-                        ?: "Mode",
-                    state.captureModeParams
-                        ?: state.captureSettings
-                        ?: if (state.recording) "Recording" else "Tap to switch",
-                    TileModel.READY_BLUE,
-                )
-                else -> error("unreachable")
-            }
+        TileModel.unavailable(state) ?: when (state) {
+            is CameraState.Off -> TileModel("Mode", "Camera off", TileModel.UNAVAILABLE)
+            is CameraState.Connected -> TileModel(
+                state.captureModeName
+                    ?: state.userMode?.takeIf { it in 1..5 }?.let { "C$it" }
+                    ?: state.captureMode?.let { DjiRSdk.Status.modeName(it) }
+                    ?: "Mode",
+                state.captureModeParams
+                    ?: state.captureSettings
+                    ?: if (state.recording) "Recording" else "Tap to switch",
+                TileModel.READY_BLUE,
+            )
+            else -> error("unreachable")
         }
 
     override fun previewModel(compact: Boolean) = TileModel(
