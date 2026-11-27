@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "at.tellioglu.kamerad"
+    namespace = "com.fraczekkrzysztof.kamerad"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "at.tellioglu.kamerad"
+        applicationId = "com.fraczekkrzysztof.kamerad"
         minSdk = 23
         targetSdk = 34
-        versionCode = 34
-        versionName = "2.0.0"
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
     // Release key lives outside the repo; configure kamerad.* in ~/.gradle/gradle.properties

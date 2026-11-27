@@ -41,6 +41,11 @@ impossible; see [docs/FINDINGS.md](docs/FINDINGS.md).
 
 ## Install
 
+**Upgrading from upstream Kamerad or from an earlier test build?** Uninstall the old app first.
+This fork has its own application id (`com.fraczekkrzysztof.kamerad`) but the same Karoo extension
+id, so the two must not be installed together. Settings and the camera pairing do not carry over;
+pair the camera again after installing.
+
 ### Without a computer: use your phone
 
 No developer mode needed. This is Hammerhead's way to install an app that is not in the Karoo's
@@ -146,6 +151,7 @@ Build instructions, code layout and the release process: [docs/DEVELOPING.md](do
 
 - Wire-level reference: [docs/PROTOCOL.md](docs/PROTOCOL.md)
 - Verified findings and things not to retry: [docs/FINDINGS.md](docs/FINDINGS.md)
+- Changes: [CHANGELOG.md](CHANGELOG.md)
 
 ## License
 

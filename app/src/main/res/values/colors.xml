@@ -1,4 +1,5 @@
 <resources>
+    <color name="ic_launcher_background">#FF0B1E2D</color>
     <color name="alert_background">#FF16181D</color>
     <color name="alert_text">#FFFFFFFF</color>
     <color name="alert_error_background">#FFFF3B30</color>

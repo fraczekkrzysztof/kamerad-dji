@@ -7,7 +7,7 @@ source list are in [PROTOCOL.md](PROTOCOL.md); usage and limitations are in
 Tested on an Osmo Action 4 with a Hammerhead Karoo 3. Each finding is either quoted from DJI's
 official demo documentation/code (links below) or was observed on the camera, in which case the
 event log on the Karoo is the evidence
-(`/sdcard/Android/data/at.tellioglu.kamerad/files/kamerad-events.txt`).
+(`/sdcard/Android/data/com.fraczekkrzysztof.kamerad/files/kamerad-events.txt`).
 
 Sources used below:
 

@@ -32,7 +32,7 @@ Other sources:
 - Android advertising limits and hidden address type: [`AdvertisingSetParameters` (AOSP)](https://android.googlesource.com/platform/packages/modules/Bluetooth/+/refs/heads/main/framework/java/android/bluetooth/le/AdvertisingSetParameters.java)
 - `BLUETOOTH_PRIVILEGED` (signature|privileged): [Android manifest permissions](https://developer.android.com/reference/android/Manifest.permission#BLUETOOTH_PRIVILEGED)
 - Our own evidence: the event log on the Karoo,
-  `/sdcard/Android/data/at.tellioglu.kamerad/files/kamerad-events.txt`, and the commits listed in
+  `/sdcard/Android/data/com.fraczekkrzysztof.kamerad/files/kamerad-events.txt`, and the commits listed in
   [FINDINGS.md](FINDINGS.md)
 
 ## Transport

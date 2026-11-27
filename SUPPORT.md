@@ -110,10 +110,10 @@ Caveats:
 ## Troubleshooting
 
 The extension writes an event log to the Karoo at
-`/sdcard/Android/data/at.tellioglu.kamerad/files/kamerad-events.txt`:
+`/sdcard/Android/data/com.fraczekkrzysztof.kamerad/files/kamerad-events.txt`:
 
 ```bash
-adb pull /sdcard/Android/data/at.tellioglu.kamerad/files/kamerad-events.txt
+adb pull /sdcard/Android/data/com.fraczekkrzysztof.kamerad/files/kamerad-events.txt
 ```
 
 It records the whole session (handshake, battery, mode, key presses, sleep) and is the first place to
