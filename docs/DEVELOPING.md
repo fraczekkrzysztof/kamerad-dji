@@ -79,9 +79,9 @@ Android uses two version values, and both must be changed together:
   decrease it or reuse a number. The Karoo only offers an update when the manifest's
   `latestVersionCode` is greater than the installed app's `versionCode`.
 
-The fork starts at `1.0.0` / `versionCode 34`. The code starts above upstream's 33 and above the
-old manifest that may still be cached, so the app never treats an upstream build as an update.
-Suggested scheme:
+The fork starts at `1.0.0` / `versionCode 34`. The code starts above upstream's 33 (and above the
+old manifest still served until this branch is pushed), so the app never treats an upstream build as
+an update. Suggested scheme:
 
 | Change | Example |
 |---|---|
