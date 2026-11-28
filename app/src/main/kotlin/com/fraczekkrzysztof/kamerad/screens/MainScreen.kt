@@ -143,7 +143,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
             .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = BACK_BUTTON_SPACE),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Kamerad", style = MaterialTheme.typography.headlineMedium)
+        Text("Kamerad DJI", style = MaterialTheme.typography.headlineMedium)
 
         if (!hasPermission) {
             Text("Kamerad needs Bluetooth permission to talk to your camera.")
@@ -328,16 +328,16 @@ private fun AboutScreen(onClose: () -> Unit, onShowLog: () -> Unit) {
             .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = BACK_BUTTON_SPACE),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("About Kamerad", style = MaterialTheme.typography.headlineMedium)
+        Text("About Kamerad DJI", style = MaterialTheme.typography.headlineMedium)
         Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
         Text("Control a DJI Osmo Action camera from your Karoo: start and stop recording, switch it on and off, change the mode, and see its battery.")
         Text(
-            "Kamerad is a DJI-only fork of Horst Tellioglu's Kamerad. DJI and Osmo are trademarks of SZ DJI Technology Co., Ltd. " +
+            "Kamerad DJI is a DJI-only fork of Horst Tellioglu's Kamerad. DJI and Osmo are trademarks of SZ DJI Technology Co., Ltd. " +
                 "This fork is not affiliated with or endorsed by DJI or Hammerhead.",
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
-            "Kamerad is free software and comes without any warranty. You use it at your own risk. To the extent permitted by law, the author is not liable for any damage to your camera, your Karoo or any other device, for lost or missing recordings, or for any other loss caused by using Kamerad.",
+            "Kamerad DJI is free software and comes without any warranty. You use it at your own risk. To the extent permitted by law, the author is not liable for any damage to your camera, your Karoo or any other device, for lost or missing recordings, or for any other loss caused by using Kamerad DJI.",
             style = MaterialTheme.typography.bodySmall,
         )
         Text("© 2026 Horst Tellioglu. MIT License. DJI-only fork maintained by Krzysztof Fraczek.", style = MaterialTheme.typography.bodySmall)

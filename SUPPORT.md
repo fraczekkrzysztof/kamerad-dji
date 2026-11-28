@@ -1,6 +1,6 @@
-# Kamerad — DJI Osmo Action
+# Kamerad DJI — Osmo Action
 
-Detailed user guide for **Kamerad**, a Hammerhead Karoo extension that controls a **DJI Osmo Action**
+Detailed user guide for **Kamerad DJI**, a Hammerhead Karoo extension that controls a **DJI Osmo Action**
 camera from ride data fields. Tested on a **Karoo 3** with an **Osmo Action 4**. Other Osmo Action
 models are untested.
 
@@ -43,19 +43,19 @@ battery level and secondary text.
 
 ## Connection behaviour
 
-- Kamerad connects while a Kamerad tile is visible or the app is open. Karoo keeps data-field views
+- Kamerad DJI connects while a Kamerad DJI tile is visible or the app is open. Karoo keeps data-field views
   alive across page switches, so the two-minute linger starts when the ride ends or the field is
   removed, not on a page switch.
 - The status stream is paused (`1D/05`, `push_mode = 0`) when nobody is watching, or when the
   display is off. It resumes with `push_mode = 3`, and the camera answers with the current status at
-  once. Kamerad never sends anything after `00/1A` sleep.
+  once. Kamerad DJI never sends anything after `00/1A` sleep.
 - Failed connection attempts back off: 5, 15, 30, then 60 s. While a tile is visible the wait is
   capped at 30 s, so a camera switched on with its own button is picked up quickly. A tap, a tile
   appearing, or the display coming on retries immediately.
-- A camera that powers itself off keeps the Bluetooth link. Kamerad notices 10 s without status
+- A camera that powers itself off keeps the Bluetooth link. Kamerad DJI notices 10 s without status
   pushes and shows it as off without sending anything. Switching the camera on again reconnects it.
-- After Kamerad puts the camera to sleep, the link stays up but the camera answers nothing. Wake it
-  with its own button; the camera then ends the link and Kamerad reconnects automatically.
+- After Kamerad DJI puts the camera to sleep, the link stays up but the camera answers nothing. Wake it
+  with its own button; the camera then ends the link and Kamerad DJI reconnects automatically.
 
 ## Battery use
 
@@ -77,9 +77,9 @@ Caveats:
 - Camera battery percentage is dominated by the camera's own display and processing. Pausing the
   status stream did not produce a measurable percentage difference in 20 minutes; the BLE operation
   counts are the evidence.
-- The camera pushes status at about 1.5 Hz, not the documented 2 Hz. `push_freq` is fixed; Kamerad
+- The camera pushes status at about 1.5 Hz, not the documented 2 Hz. `push_freq` is fixed; Kamerad DJI
   can only pause or resume `push_mode`.
-- Kamerad ticks only the recording tile, and only while recording. Battery, power and mode tiles
+- Kamerad DJI ticks only the recording tile, and only while recording. Battery, power and mode tiles
   update on camera state changes alone.
 
 ## Limitations
@@ -101,7 +101,7 @@ Caveats:
   paced by about 1 s because the carousel closes before the 2 s settle.
 - **The lens/FOV** (Wide, Ultra Wide, …) cannot be shown: the status field meant for it (`1D/02`
   offset 7) is reserved and stays `0x00` on an Action 4, also when modes are switched with QS.
-- **A camera that switches itself off keeps the Bluetooth link.** Kamerad watches for silence and
+- **A camera that switches itself off keeps the Bluetooth link.** Kamerad DJI watches for silence and
   shows the camera as off after 10 s without status pushes. It sends nothing while the camera is off,
   and a later status frame marks it as on again.
 - Photo mode uses the same shutter key as recording. It is implemented from the protocol; the
@@ -122,11 +122,11 @@ Karoo.
 
 - **Tiles stay on "Waiting…":** the camera is off, asleep or out of range. Switch it on with its own
   button. Check that it is in Bluetooth remote-control mode and not connected to another device.
-- **The camera does not answer after sleep:** this is expected. Wake it with its own button; Kamerad
+- **The camera does not answer after sleep:** this is expected. Wake it with its own button; Kamerad DJI
   reconnects automatically.
 - **The mode tile does not change on the first tap:** the camera opens its quick-switch carousel on
   the first tap. Tap again while the carousel is visible; a quick series is queued and paced.
-- **The camera switches itself off:** Kamerad switches it off after 5 minutes without recording if a
+- **The camera switches itself off:** Kamerad DJI switches it off after 5 minutes without recording if a
   tile is visible (adjustable in the app). It never stops a recording.
 
 ## Next steps

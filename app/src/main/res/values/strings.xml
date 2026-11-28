@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Kamerad</string>
-    <string name="extension_name">Kamerad</string>
+    <string name="app_name">Kamerad DJI</string>
+    <string name="extension_name">Kamerad DJI</string>
     <string name="record_name">Camera Record</string>
     <string name="record_description">Shows the camera state. Tap to start or stop recording.</string>
     <string name="battery_name">Camera Battery</string>

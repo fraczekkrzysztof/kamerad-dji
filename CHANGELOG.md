@@ -23,6 +23,7 @@ First release of the DJI-only fork.
 
 - The application id is now `com.fraczekkrzysztof.kamerad`; this is a separate install from upstream
   Kamerad and starts with empty settings, so pair the camera again.
+- The app and Karoo extension are shown as **Kamerad DJI**.
 - Documentation is now DJI-only: `SUPPORT.md`, `docs/PROTOCOL.md`, `docs/FINDINGS.md`.
 - Versioning starts at `1.0.0` / `versionCode 34`.
 
@@ -33,7 +34,7 @@ First release of the DJI-only fork.
 
 ### Known limitations
 
-- Waking a sleeping camera from the app is unresolved. Switch it on with its own button; Kamerad
+- Waking a sleeping camera from the app is unresolved. Switch it on with its own button; Kamerad DJI
   reconnects automatically.
 - Custom mode names and lens/FOV are not available on an Osmo Action 4.
 - Tested on a Karoo 3 with an Osmo Action 4; other Osmo Action models are untested.

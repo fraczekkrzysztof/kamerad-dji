@@ -1,4 +1,4 @@
-# Kamerad — DJI Osmo Action
+# Kamerad DJI — Osmo Action
 
 **This is a DJI-only fork of [Kamerad](https://github.com/ho-tell/kamerad) by Horst Tellioglu.**
 It controls **DJI Osmo Action** cameras from a **Hammerhead Karoo**; GoPro support was removed.
@@ -8,7 +8,7 @@ Start and stop recording, switch the camera on and off, change its mode, and see
 with big tiles on a data page.
 
 <p align="center">
-  <img src="docs/images/tiles-ready.png" width="240" alt="The Kamerad tiles on a Karoo data page">
+  <img src="docs/images/tiles-ready.png" width="240" alt="The Kamerad DJI tiles on a Karoo data page">
 </p>
 
 ## What you get
@@ -24,7 +24,7 @@ Tiles for your data pages:
 
 There is also an action, **Camera start/stop recording**, for buttons that can start extension actions.
 
-**Kamerad is deliberately simple.** It does these few things and nothing else. If you want more
+**Kamerad DJI is deliberately simple.** It does these few things and nothing else. If you want more
 features, such as recording automatically with your ride, highlight markers, photo mode, video
 settings or SD card status, have a look at the upstream project and other Karoo extensions.
 
@@ -36,7 +36,7 @@ settings or SD card status, have a look at the upstream project and other Karoo 
   see below)
 
 A sleeping or switched-off DJI camera cannot be woken from the Karoo: switch it on with its own
-button and Kamerad reconnects by itself. Waking it from the app is unresolved, not proven
+button and Kamerad DJI reconnects by itself. Waking it from the app is unresolved, not proven
 impossible; see [docs/FINDINGS.md](docs/FINDINGS.md).
 
 ## Install
@@ -80,20 +80,24 @@ Your phone uploads the file first, and an incomplete or old copy makes the Karoo
    adb install kamerad.apk
    ```
 
-Either way, Kamerad now appears under **Extensions** on the Karoo.
+Either way, Kamerad DJI now appears under **Extensions** on the Karoo.
 
 <p align="center">
-  <img src="docs/images/extension-list.png" width="200" alt="Kamerad in the Karoo extension list">
+  <img src="docs/images/extension-list.png" width="200" alt="Kamerad DJI in the Karoo extension list">
 </p>
 
 ## Set up
 
-1. On the Karoo open **Extensions → Kamerad → Open** and allow Bluetooth.
+1. On the Karoo open **Extensions → Kamerad DJI → Open** and allow Bluetooth.
 2. On the camera swipe down, then go to **Settings → Wireless Connection → Bluetooth Remote
    Controller**.
-3. In Kamerad tap **Search for cameras**, then tap your camera in the list.
-4. Add the tiles: **Profiles →** your profile **→ Data pages →** a page **→ ADD FIELD → Kamerad**,
+3. In Kamerad DJI tap **Search for cameras**, then tap your camera in the list.
+4. Add the tiles: **Profiles →** your profile **→ Data pages →** a page **→ ADD FIELD → Kamerad DJI**,
    and choose the tiles you want.
+
+<p align="center">
+  <img src="docs/images/app-main.png" width="240" alt="The Kamerad DJI app with a connected Osmo Action 4">
+</p>
 
 ## Using the tiles
 
@@ -120,23 +124,23 @@ Either way, Kamerad now appears under **Extensions** on the Karoo.
 
 ## Good to know
 
-- Kamerad keeps the camera connected while a Kamerad tile is on a ride page or the app is open. Karoo
+- Kamerad DJI keeps the camera connected while a Kamerad DJI tile is on a ride page or the app is open. Karoo
   keeps the page views alive when you switch pages, so the camera stays connected; when the ride ends
-  or the field is removed, Kamerad lets go after two minutes (30 seconds if the camera is
+  or the field is removed, Kamerad DJI lets go after two minutes (30 seconds if the camera is
   unreachable), and the camera's own Auto Power Off takes over. A running recording continues, and
   the tile shows it again when you come back.
-- While the Karoo display is off, Kamerad pauses the camera's status updates; they resume when you
+- While the Karoo display is off, Kamerad DJI pauses the camera's status updates; they resume when you
   turn it back on.
-- If the camera is off, Kamerad waits longer between connection attempts. Tap a tile to retry
+- If the camera is off, Kamerad DJI waits longer between connection attempts. Tap a tile to retry
   immediately. It never sends anything to a camera it has put to sleep.
-- Kamerad queues quick mode taps and keeps the mode tile still during the series, so all taps reach
+- Kamerad DJI queues quick mode taps and keeps the mode tile still during the series, so all taps reach
   the camera. A brief alert shows each new mode and the tile flashes when the series ends.
-- While a tile is on screen, Kamerad switches the camera off after 5 minutes without recording
+- While a tile is on screen, Kamerad DJI switches the camera off after 5 minutes without recording
   (adjustable in the app). It never stops a recording.
-- Switching the camera off keeps its Bluetooth link, but Kamerad sends nothing to it while it is
-  asleep. Wake it with its own button; Kamerad reconnects automatically. If the camera switches
-  itself off, Kamerad notices within about 10 seconds and shows it as off.
-- After you switch the camera off with Kamerad, it stays off until you switch it on with its own
+- Switching the camera off keeps its Bluetooth link, but Kamerad DJI sends nothing to it while it is
+  asleep. Wake it with its own button; Kamerad DJI reconnects automatically. If the camera switches
+  itself off, Kamerad DJI notices within about 10 seconds and shows it as off.
+- After you switch the camera off with Kamerad DJI, it stays off until you switch it on with its own
   button and reconnect.
 - DJI custom mode names ("Wide", "Zwolnione tempo") are not visible to the app on an Action 4,
   because the camera does not publish them. The Camera Mode tile shows `C1`–`C5` with the settings
@@ -160,9 +164,9 @@ copyright notice. It is built on Hammerhead's
 [karoo-ext](https://github.com/hammerheadnav/karoo-ext); see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-Kamerad is free software and comes without any warranty. You use it at your own risk. To the extent
+Kamerad DJI is free software and comes without any warranty. You use it at your own risk. To the extent
 permitted by law, the authors are not liable for any damage to your camera, your Karoo or any other
-device, for lost or missing recordings, or for any other loss caused by using Kamerad.
+device, for lost or missing recordings, or for any other loss caused by using Kamerad DJI.
 
 DJI and Osmo are trademarks of SZ DJI Technology Co., Ltd. This fork is not affiliated with or
 endorsed by DJI or Hammerhead.
