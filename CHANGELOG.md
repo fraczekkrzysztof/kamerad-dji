@@ -25,7 +25,7 @@ First release of the DJI-only fork.
   Kamerad and starts with empty settings, so pair the camera again.
 - The app and Karoo extension are shown as **Kamerad DJI**.
 - Documentation is now DJI-only: `SUPPORT.md`, `docs/PROTOCOL.md`, `docs/FINDINGS.md`.
-- Versioning starts at `1.0.0` / `versionCode 34`.
+- Versioning starts at `1.0.0` / `versionCode 1`.
 
 ### Removed
 

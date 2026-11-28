@@ -14,7 +14,7 @@ licence and copyright notice.
   a separate install from upstream Kamerad and from the earlier `at.tellioglu.kamerad` build. Because
   both use the Karoo extension id `kamerad`, uninstall the other copy before installing this one.
   A new install starts with empty preferences, so pair the camera again.
-- Versioning starts at `1.0.0` / `versionCode 34`. See [Versioning](#versioning).
+- Versioning starts at `1.0.0` / `versionCode 1`. See [Versioning](#versioning).
 
 ## Build
 
@@ -86,15 +86,14 @@ Android uses two version values, and both must be changed together:
   decrease it or reuse a number. The Karoo only offers an update when the manifest's
   `latestVersionCode` is greater than the installed app's `versionCode`.
 
-The fork starts at `1.0.0` / `versionCode 34`. The code starts above upstream's 33 (and above the
-old manifest still served until this branch is pushed), so the app never treats an upstream build as
-an update. Suggested scheme:
+The fork starts at `1.0.0` / `versionCode 1`. This is a new application id, so its version code
+sequence is independent of upstream. Suggested scheme:
 
 | Change | Example |
 |---|---|
-| Bug fix, no new behaviour | `1.0.1` / `35` |
-| New feature, compatible settings and extension ids | `1.1.0` / `36` |
-| Breaking change (application id, extension id, data format) | `2.0.0` / `37` |
+| Bug fix, no new behaviour | `1.0.1` / `2` |
+| New feature, compatible settings and extension ids | `1.1.0` / `3` |
+| Breaking change (application id, extension id, data format) | `2.0.0` / `4` |
 
 Change `versionName` / `versionCode` in `app/build.gradle.kts` and `latestVersion` /
 `latestVersionCode` in `distribution/manifest.json` in the same commit. Also update `releaseNotes`

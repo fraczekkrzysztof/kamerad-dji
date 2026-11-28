@@ -4,7 +4,7 @@
   "iconUrl": "https://raw.githubusercontent.com/fraczekkrzysztof/kamerad-dji/main/logo/kamerad-logo-256.png",
   "latestApkUrl": "https://github.com/fraczekkrzysztof/kamerad-dji/releases/latest/download/kamerad.apk",
   "latestVersion": "1.0.0",
-  "latestVersionCode": 34,
+  "latestVersionCode": 1,
   "developer": "Krzysztof Fraczek (fork of Kamerad by Horst Tellioglu)",
   "description": "Kamerad DJI controls a DJI Osmo Action from your Karoo.\n\nDJI and Osmo are trademarks of SZ DJI Technology Co., Ltd. This fork is not affiliated with or endorsed by DJI or Hammerhead.",
   "releaseNotes": "First DJI-only release. New fork icon. Record start/stop, sleep, status and battery, quick-switch mode tile, connection backoff and battery optimisation. Tested on a Karoo 3 with an Osmo Action 4. Waking a sleeping camera from the app is unresolved: switch it on with its own button and Kamerad DJI reconnects."
