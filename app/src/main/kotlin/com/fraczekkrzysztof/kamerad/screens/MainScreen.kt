@@ -329,7 +329,7 @@ private fun AboutScreen(onClose: () -> Unit, onShowLog: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("About Kamerad DJI", style = MaterialTheme.typography.headlineMedium)
-        Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+        Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.titleMedium)
         Text("Control a DJI Osmo Action camera from your Karoo: start and stop recording, switch it on and off, change the mode, and see its battery.")
         Text(
             "Kamerad DJI is a DJI-only fork of Horst Tellioglu's Kamerad. DJI and Osmo are trademarks of SZ DJI Technology Co., Ltd. " +
