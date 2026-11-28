@@ -101,6 +101,8 @@ in the manifest and `CHANGELOG.md`.
 
 ## Publishing a release
 
+The full signed-release checklist is in [../RELEASING.md](../RELEASING.md). Short version:
+
 The Karoo finds updates through the manifest that `AndroidManifest.xml` points to
 (`io.hammerhead.karooext.MANIFEST_URL`). The manifest is `distribution/manifest.json`.
 
@@ -164,6 +166,7 @@ The page reads the version from `manifest`, so upload the APK first and the mani
 | `docs/PROTOCOL.md` | wire-level DJI R SDK reference |
 | `docs/FINDINGS.md` | evidence, do-not-retry list, wake experiment, open questions |
 | `CHANGELOG.md` | release history and version notes |
+| `RELEASING.md` | signed-release checklist, tags and GitHub releases |
 | `THIRD-PARTY-NOTICES.md` | licences and trademark notices |
 
 Keep the distinction between verified on hardware, derived from the source, and hypothesis. Replace

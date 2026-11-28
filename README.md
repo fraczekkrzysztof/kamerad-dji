@@ -155,6 +155,7 @@ Build instructions, code layout and the release process: [docs/DEVELOPING.md](do
 
 - Wire-level reference: [docs/PROTOCOL.md](docs/PROTOCOL.md)
 - Verified findings and things not to retry: [docs/FINDINGS.md](docs/FINDINGS.md)
+- Release checklist: [RELEASING.md](RELEASING.md)
 - Changes: [CHANGELOG.md](CHANGELOG.md)
 
 ## License
