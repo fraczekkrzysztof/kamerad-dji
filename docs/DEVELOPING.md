@@ -118,7 +118,7 @@ The Karoo finds updates through the manifest that `AndroidManifest.xml` points t
    `distribution/manifest.json` second. For a GitHub release, the asset must be named
    `kamerad.apk` so the `latestApkUrl` keeps working.
 
-The fork's manifest and `MANIFEST_URL` currently point to this repository's `dji-support` branch and
+The fork's manifest and `MANIFEST_URL` currently point to this repository's `main` branch and
 GitHub Releases. Change both together if the branch name, release asset name or hosting changes.
 Publishing under a different signing key also prevents updates over an existing upstream install.
 
@@ -134,10 +134,11 @@ Publishing under a different signing key also prevents updates over an existing 
 
 The Android icon set is:
 
-- `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml` — adaptive icon for Android 8+,
-  using the navy background and the vector foreground.
+- `mipmap-anydpi-v26/ic_launcher.xml` — adaptive icon for Android 8+, using the navy background,
+  the vector foreground and a monochrome glyph for themed icons.
 - `drawable/ic_launcher_foreground.xml` — adaptive foreground.
-- `mipmap-*/ic_launcher.png` and `ic_launcher_round.png` — legacy icons for Android 6–7.
+- `drawable/ic_launcher_monochrome.xml` — single-colour glyph for Android 13 themed icons.
+- `mipmap-*/ic_launcher.png` — legacy icons for Android 6–7.
 - `drawable/ic_kamerad.xml` — the icon shown in the Karoo extension list and in ride alerts.
 
 After editing an SVG, run `./logo/render-icons.sh` and keep `ic_kamerad.xml` /

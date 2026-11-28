@@ -24,7 +24,6 @@ for spec in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
     size=$2
     out="../app/src/main/res/mipmap-$density"
     sips -z "$size" "$size" kamerad-logo-1024.png --out "$out/ic_launcher.png" >/dev/null
-    cp "$out/ic_launcher.png" "$out/ic_launcher_round.png"
 done
 
 echo "Icons regenerated."

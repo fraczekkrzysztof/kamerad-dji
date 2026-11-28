@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome glyph for Android 13 themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group
+        android:scaleX="0.8"
+        android:scaleY="0.8"
+        android:translateX="102.4"
+        android:translateY="102.4">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M328,342h368a96,96 0 0 1 96,96v248a96,96 0 0 1 -96,96h-368a96,96 0 0 1 -96,-96v-248a96,96 0 0 1 96,-96zM307,529a112,112 0 1 1 224,0a112,112 0 1 1 -224,0zM624,400h96a26,26 0 0 1 26,26v76a26,26 0 0 1 -26,26h-96a26,26 0 0 1 -26,-26v-76a26,26 0 0 1 26,-26zM642,690a30,30 0 1 0 60,0a30,30 0 1 0 -60,0z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M375,529a44,44 0 1 0 88,0a44,44 0 1 0 -88,0z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M622,300h100a24,24 0 0 1 24,24v16a24,24 0 0 1 -24,24h-100a24,24 0 0 1 -24,-24v-16a24,24 0 0 1 24,-24z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="38"
+            android:strokeLineCap="round"
+            android:pathData="M752,196A66,66 0 0 1 818,262M752,130A132,132 0 0 1 884,262" />
+    </group>
+</vector>
