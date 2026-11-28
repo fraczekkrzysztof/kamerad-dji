@@ -328,7 +328,7 @@ private fun AboutScreen(onClose: () -> Unit, onShowLog: () -> Unit) {
             .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = BACK_BUTTON_SPACE),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("About Kamerad DJI", style = MaterialTheme.typography.headlineMedium)
+        Text("About Kamerad DJI", style = MaterialTheme.typography.headlineSmall)
         Text("Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.titleMedium)
         Text("Control a DJI Osmo Action camera from your Karoo: start and stop recording, switch it on and off, change the mode, and see its battery.")
         Text(
