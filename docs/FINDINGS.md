@@ -176,6 +176,20 @@ kept on from Settings or with `svc bluetooth enable`.
 - After the radio comes on, a scan needs a moment; scanning immediately can fail with
   "Bluetooth is off". `MainScreen` now waits up to 5 s for `STATE_ON`.
 
+## Phone link after Bluetooth was off (Karoo 3)
+
+A long period with the radio off (for example the app disabled, or Bluetooth experiments) can leave
+`io.hammerhead.phoneservice` stuck even after Bluetooth comes back:
+
+- the model shows the phone as paired (`isPaired=true`) but not connected (`hasConnected=false`),
+- `PhoneService: starting advertising for phoneType=UNKNOWN name=Karoo <id>` is followed by
+  `PhoneService: timed out attempting to connect` every ~30 s.
+
+A Karoo restart clears it; the phone then reports `radioStatus=BONDED, hasConnected=true`. The phone
+pairing survives the reboot. This is not caused by Kamerad: the app only keeps the radio on through
+its lease, and the phone service keeps its own state. Tested on 1.0.1 with an iPhone, including
+recordings and reconnects while the camera link was held.
+
 ## Battery and connection findings (Karoo 3 + Action 4)
 
 Before/after numbers are in [SUPPORT.md](../SUPPORT.md#battery-use). Findings:

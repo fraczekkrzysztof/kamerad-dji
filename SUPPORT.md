@@ -128,6 +128,11 @@ Karoo.
   the first tap. Tap again while the carousel is visible; a quick series is queued and paced.
 - **The camera switches itself off:** Kamerad DJI switches it off after 5 minutes without recording if a
   tile is visible (adjustable in the app). It never stops a recording.
+- **The Karoo does not connect to the phone:** after a long period with Bluetooth off (for example while
+  Kamerad DJI was disabled or during Bluetooth tests), the Karoo's phone service can stay stuck: the
+  phone is paired, but the Karoo only advertises and the connection times out. Restart the Karoo; the
+  phone pairing survives. Kamerad DJI is not the cause — it only keeps the radio on. Tested on 1.0.1
+  with an iPhone.
 
 ## Next steps
 
