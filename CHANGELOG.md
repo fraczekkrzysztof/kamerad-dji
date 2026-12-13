@@ -4,6 +4,16 @@ All notable changes to this DJI-only fork. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-13
+
+### Fixed
+
+- The app now holds its own Karoo Bluetooth lease while its screen is open. Karoo 3's
+  `io.hammerhead.sensorservice` switches Bluetooth off when no app holds a lease, which left the
+  app unable to find or connect to the camera unless a Kamerad tile was on a data page.
+- A failed scan no longer leaves "Bluetooth is off" on screen once the radio comes on; the scan waits
+  up to 5 s for Bluetooth before searching.
+
 ## [1.0.0] - 2026-11-27
 
 First release of the DJI-only fork.

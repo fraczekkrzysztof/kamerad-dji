@@ -157,6 +157,25 @@ reconnect) stays unchanged.
 - Do not change Karoo settings, do not root/flash, and do not send data to a sleeping
   camera outside the experiment.
 
+## Karoo Bluetooth lease (Karoo 3)
+
+Karoo 3 switches Bluetooth off whenever no app holds a lease: `io.hammerhead.sensorservice`
+logs `BluetoothCoordinator: State(clients=[], bluetoothState=STATE_ON)` and then
+`disabling bt` within a few milliseconds. This is not a settings problem; the radio cannot be
+kept on from Settings or with `svc bluetooth enable`.
+
+- An app must dispatch `RequestBluetooth(id)` through `KarooSystemService` while it uses BLE and
+  `ReleaseBluetooth(id)` afterwards. The extension already does this for the tiles; since 1.0.1
+  `CameraController` holds a second lease (`kamerad-app`) while the app screen is open (and through
+  the connection linger), so pairing and connecting also work without a Kamerad tile on a data page.
+- A live GATT connection alone does **not** count as a client; without a lease the radio is
+  switched off and the connection drops even while the app is in the foreground.
+- `am start-foreground-service` on the extension is not a valid workaround: `KarooExtension` does
+  not call `startForeground()`, so Android kills the process with
+  `ForegroundServiceDidNotStartInTimeException`.
+- After the radio comes on, a scan needs a moment; scanning immediately can fail with
+  "Bluetooth is off". `MainScreen` now waits up to 5 s for `STATE_ON`.
+
 ## Battery and connection findings (Karoo 3 + Action 4)
 
 Before/after numbers are in [SUPPORT.md](../SUPPORT.md#battery-use). Findings:
@@ -185,7 +204,7 @@ UI, as it needs phone wake. `sessionReady` is unused for DJI loss detection; the
 - `dji/DjiRSdk.kt` — frames, CRCs, commands, status and mode parsing
 - `dji/RSdkLink.kt` — request/response matching, camera requests
 - `dji/DjiSession.kt` — handshake, sleep, mode switch, status, state
-- `camera/CameraController.kt` — leases, connection loop, state, notices
+- `camera/CameraController.kt` — camera and Bluetooth leases, connection loop, state, notices
 - `camera/CameraBle.kt` — GATT client and scan
 - `extension/ModeDataType.kt` — "Camera Mode" ride field
 - `test/.../DjiRSdkTest.kt` — CRC, official frames, status tests

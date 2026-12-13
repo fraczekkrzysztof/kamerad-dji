@@ -210,6 +210,6 @@ Sources: `getting_started_guide.md` §3, `connect_logic.c`, `Q&A.md` §2.
 - `dji/RSdkLink.kt` — sequence matching, `request`, `respond`, incoming frames
 - `dji/DjiSession.kt` — handshake, status subscription, shutter, QS, sleep, status-to-state mapping
 - `camera/CameraBle.kt` — GATT client and camera scan
-- `camera/CameraController.kt` — leases, connection loop, linger, state, notices
+- `camera/CameraController.kt` — camera and Bluetooth leases, connection loop, linger, state, notices
 - `test/.../DjiRSdkTest.kt` — CRC and official frame vectors
 - `test/.../DjiStatusMappingTest.kt` — `1D/02` status to `CameraState.Connected` mapping

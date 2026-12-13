@@ -55,7 +55,8 @@ Osmo Action.
 ## Code layout
 
 - `app/src/main/kotlin/com/fraczekkrzysztof/kamerad/camera/`: the camera facade and shared pieces —
-  `CameraController` (leases, connection loop, linger, state, notices, preferences), the
+  `CameraController` (camera and Karoo Bluetooth leases, connection loop, linger, state, notices,
+  preferences), the
   `CameraSession` interface, `CameraBle` (GATT client and DJI camera scan), `CameraState`,
   `ConnectionBackoff` and `EventLog`
 - `app/src/main/kotlin/com/fraczekkrzysztof/kamerad/dji/`: DJI protocol and session (R SDK frames, CRCs,

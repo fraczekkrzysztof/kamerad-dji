@@ -1,6 +1,7 @@
 package com.fraczekkrzysztof.kamerad.camera
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.fraczekkrzysztof.kamerad.dji.DjiSession
+import io.hammerhead.karooext.KarooSystemService
+import io.hammerhead.karooext.models.ReleaseBluetooth
+import io.hammerhead.karooext.models.RequestBluetooth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +69,13 @@ object CameraController {
     private const val KEY_IDLE_MINUTES = "idle_minutes"
     private const val DEFAULT_IDLE_MINUTES = 5
 
+    /**
+     * The app's own Bluetooth lease, apart from the extension's. Karoo 3 switches Bluetooth off
+     * unless a lease is held (`io.hammerhead.sensorservice` BluetoothCoordinator), so without this
+     * the radio is off while the app is open: no camera is found and no connection can be made.
+     */
+    private const val BLUETOOTH_LEASE = "kamerad-app"
+
     private val LINGER = 2.minutes
 
     /** While the camera cannot be reached, holding the connection adds nothing: let go sooner. */
@@ -89,6 +100,13 @@ object CameraController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
+
+    // KarooSystemService keeps the application context, not an activity, so the singleton is safe
+    @SuppressLint("StaticFieldLeak")
+    private lateinit var karooSystem: KarooSystemService
+
+    /** Whether the app holds its Bluetooth lease; see [BLUETOOTH_LEASE]. */
+    private val bluetoothLease = MutableStateFlow(false)
 
     private val _pairedCamera = MutableStateFlow<PairedCamera?>(null)
     val pairedCamera: StateFlow<PairedCamera?> = _pairedCamera.asStateFlow()
@@ -216,10 +234,45 @@ object CameraController {
         switchedOff.value = prefs.getBoolean(KEY_SWITCHED_OFF, false)
         _idleMinutes.value = prefs.getInt(KEY_IDLE_MINUTES, DEFAULT_IDLE_MINUTES)
         watchScreen()
+        karooSystem = KarooSystemService(appContext)
+        karooSystem.connect { connected ->
+            // The lease keeps Bluetooth on; ask again after a reconnect if it is still needed
+            if (connected && bluetoothLease.value) karooSystem.dispatch(RequestBluetooth(BLUETOOTH_LEASE))
+        }
+        scope.launch { keepBluetoothOn() }
         scope.launch { manageConnection() }
         scope.launch { watchIdle() }
         scope.launch { watchBluetooth() }
         scope.launch { sendQuickSwitchPresses() }
+    }
+
+    /**
+     * Holds a Bluetooth lease while the app or a tile is a consumer, and through the connection
+     * linger afterwards so releasing the radio does not cut a link that is still wanted. The
+     * extension requests its own lease when it runs; this one covers the app screen, where pairing
+     * and the connection are set up outside a ride.
+     */
+    private suspend fun keepBluetoothOn() {
+        users.map { it > 0 }.distinctUntilChanged().collectLatest { wanted ->
+            if (wanted) {
+                setBluetoothLease(true)
+            } else {
+                // With no camera paired there is no link to keep; otherwise follow the connection linger
+                if (_pairedCamera.value != null) delay(lingerFor())
+                setBluetoothLease(false)
+            }
+        }
+    }
+
+    private fun setBluetoothLease(wanted: Boolean) {
+        if (bluetoothLease.value == wanted) return
+        bluetoothLease.value = wanted
+        // While Karoo is not connected, its connect callback asks for the lease if it is still wanted
+        if (!karooSystem.connected) return
+        val effect = if (wanted) RequestBluetooth(BLUETOOTH_LEASE) else ReleaseBluetooth(BLUETOOTH_LEASE)
+        if (karooSystem.dispatch(effect)) {
+            event(if (wanted) "Requested the Karoo Bluetooth lease" else "Released the Karoo Bluetooth lease")
+        }
     }
 
     /** Logs when the Karoo's Bluetooth switches on or off, as that also ends the connection to the camera. */

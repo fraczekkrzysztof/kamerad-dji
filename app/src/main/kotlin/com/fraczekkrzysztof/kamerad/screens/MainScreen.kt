@@ -1,5 +1,8 @@
 package com.fraczekkrzysztof.kamerad.screens
 
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -41,10 +44,12 @@ import com.fraczekkrzysztof.kamerad.camera.EventLog
 import com.fraczekkrzysztof.kamerad.camera.FoundCamera
 import com.fraczekkrzysztof.kamerad.camera.CameraController
 import com.fraczekkrzysztof.kamerad.camera.PairedCamera
+import com.fraczekkrzysztof.kamerad.camera.bluetoothStateChanges
 import com.fraczekkrzysztof.kamerad.camera.scanForCameras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
@@ -73,6 +78,13 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
     // Messages belong to the pairing in progress; drop them when the paired camera changes (e.g. "Forget camera")
     LaunchedEffect(paired) { message = null }
 
+    // A failed scan from when Bluetooth was off must not stay on screen after the radio comes on
+    LaunchedEffect(Unit) {
+        bluetoothStateChanges(context).collect { state ->
+            if (state == BluetoothAdapter.STATE_ON && message == "Bluetooth is off") message = null
+        }
+    }
+
     // Refresh the recording timer, and only then: a running clock is the only thing that changes by itself
     var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     val recording = (state as? CameraState.Connected)?.recording == true
@@ -88,6 +100,7 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
         message = "Searching…"
         scanJob = scope.launch {
             try {
+                waitForBluetoothOn(context)
                 withTimeoutOrNull(20.seconds) {
                     scanForCameras(context).collect { camera ->
                         if (found.none { it.address == camera.address }) found.add(camera)
@@ -242,6 +255,18 @@ fun MainScreen(hasPermission: Boolean, onRequestPermission: () -> Unit) {
         HelpButton { showHelp = true }
         AboutButton { showAbout = true }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * The app holds a Karoo Bluetooth lease while it is open, but the radio takes a moment to come on.
+ * Scanning before that fails with "Bluetooth is off", so wait briefly for the adapter.
+ */
+private suspend fun waitForBluetoothOn(context: Context) {
+    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+    if (adapter.state == BluetoothAdapter.STATE_ON) return
+    withTimeoutOrNull(5.seconds) {
+        bluetoothStateChanges(context).first { it == BluetoothAdapter.STATE_ON }
     }
 }
 
